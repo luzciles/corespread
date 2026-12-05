@@ -8,10 +8,11 @@ corespread
 │   ├── topology.py      sysfs reader: CPUs, NUMA, SMT siblings, GPU→node
 │   ├── affinity.py      sched_setaffinity(2) via ctypes; per-thread engine
 │   ├── detector.py      /proc scanner: comm globs + exe fragments
+│   ├── steam.py         Steam library scan: VDF/ACF parsing, exe heuristic
 │   ├── config.py        TOML rules (tomllib), search order, validation
 │   ├── policy.py        decision layer: repair / pin / skip, dry-run
 │   ├── telemetry.py     /proc/stat deltas → per-core busy %, node averages
-│   └── cli.py           argparse: topology, status, repair, pin, bench, watch
+│   └── cli.py           argparse: topology, status, repair, pin, bench, watch, scan
 ├── tests/               pytest; fake sysfs/proc trees; child-process proof
 ├── docs/                this file, HOW_IT_WORKS.md, BENCHMARKS.md
 ├── packaging/           systemd user service
@@ -64,6 +65,20 @@ viable without state files.
 `watch`/`bench` write to `~/.local/state/corespread/corespread-*.jsonl`
 (configurable). `.gitignore` excludes `*.jsonl` and `telemetry/`.
 
+### 7. Discovery is read-only and safe by default
+
+`corespread scan` never writes anywhere unless `--write` is passed, and
+never touches Steam's own files. Generated rules are repair-only
+(`repair_affinity = true`, no `numa_node`): pinning is a per-game decision
+the user makes consciously, discovery must not make it silently. Entries
+with anti-cheat markers (BattlEye, Easy Anti-Cheat, protected launchers)
+are classified and skipped rather than written, because external affinity
+manipulation can be treated as tampering by such games. Unmounted or moved
+libraries are reported instead of failing the scan. `--write` creates a
+timestamped backup first and re-reads the result through `config.load()`
+so a malformed write can never leave a broken config behind (the backup is
+restored on validation failure).
+
 ## Data flow (watch mode)
 
 ```
@@ -78,4 +93,27 @@ config.toml ──> Config(games=[GameRule…])
                      │  pin:    affinity.set_all_threads(pid, node_cpus)
                      │
               telemetry.sample(interval) ──> JSONL log
+```
+
+## Data flow (scan mode)
+
+```
+libraryfolders.vdf ──> iter_libraries() ──> reachable steamapps dirs
+                     (missing/unmounted reported, never fatal)
+                            │
+appmanifest_*.acf ──> installed_apps() ──> InstalledApp(appid, name,
+                            │               installdir, StateFlags)
+             find_main_exe(install_dir)
+               rglob("*.exe") → lexical filter → exclusions
+               (launchers, redists, crash handlers) → PE magic (MZ)
+               → score = size + shipping bonus
+                            │
+              classify: runtime / anti-cheat / no-exe /
+                        not-installed / duplicate / rule
+                            │
+   existing config.toml ──> mark_covered() (mirrors detector.matches())
+                            │
+              report (default) ─ or ─ --write:
+                backup ─> append [[games]] ─> config.load() validates
+                (backup restored on failure)
 ```

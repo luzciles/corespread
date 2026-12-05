@@ -2,7 +2,7 @@
 
 ## Honest status
 
-**No public game benchmarks exist yet.** This project is at v0.2.0; the
+**No public game benchmarks exist yet.** This project is at v0.3.0; the
 claims in the README are deliberately conservative and derived from
 kernel documentation plus on-machine verification, not from cherry-picked
 FPS numbers. This page defines *how* to measure, so results are comparable

@@ -18,7 +18,7 @@ class TestParser:
         with pytest.raises(SystemExit):
             cli.main(["--help"])
         out = capsys.readouterr().out
-        for sub in ("topology", "status", "repair", "pin", "bench", "watch"):
+        for sub in ("topology", "status", "repair", "pin", "bench", "watch", "scan"):
             assert sub in out
 
     def test_missing_subcommand_fails(self):

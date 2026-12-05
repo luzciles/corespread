@@ -11,6 +11,11 @@
 # Matching channels (both case-insensitive):
 #   patterns      -> globs against /proc/<pid>/comm  (max 15 chars!)
 #   exe_contains  -> substrings against the full /proc/<pid>/exe path
+#
+# Tip: `corespread scan` proposes rules for every game in your Steam
+# libraries automatically (read-only report; `--write` appends them here
+# after a backup). Generated rules are repair-only; anti-cheat titles and
+# runtimes are skipped automatically, unmounted libraries are reported.
 
 [daemon]
 # seconds between detection/optimization cycles in `corespread watch`

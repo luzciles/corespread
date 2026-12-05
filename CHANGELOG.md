@@ -6,6 +6,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
+### Added
+
+- **Steam library auto-discovery** (`corespread scan`): read-only scan of
+  all registered Steam libraries (`libraryfolders.vdf` + `appmanifest_*.acf`).
+  For every installed game it locates the main executable with an
+  engine-aware heuristic (UE5 `-Win64-Shipping` preference, launcher /
+  redistributable / crash-handler exclusions, PE magic check), proposes
+  ready-to-use `[[games]]` rules, and classifies each entry: `rule` (new
+  rule proposed), `covered` (already matched by an existing rule),
+  `runtime` (Proton / Steam Linux Runtime / redistributables),
+  `anti-cheat` (flagged markers, skipped by default), `no-exe`,
+  `not-installed`, `duplicate`. Unmounted libraries are reported, never
+  fatal. `--write` appends the proposed rules to the config after a
+  timestamped backup and re-reads the result for validation (backup is
+  restored if validation fails); `--json` prints a machine-readable report.
+- Substring-collision handling: when two games' executables have names
+  where one is a substring of the other (e.g. `Subnautica` vs
+  `SubnauticaZero`), the proposed `exe_contains` fragment is anchored to
+  the install path so a rule can never match the wrong game.
+- Test suite for discovery (`tests/test_steam.py`, fake Steam trees in
+  `tmp_path`): VDF parser, library iteration with missing-library
+  tolerance, manifest parsing, exe-heuristic calibration cases, rule
+  rendering, and `--write` round-trip with backup restore.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added
@@ -67,6 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions CI: ruff + pytest on Python 3.11/3.12/3.13, sdist/wheel
   build job.
 
-[Unreleased]: https://github.com/luzciles/corespread/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/luzciles/corespread/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/luzciles/corespread/releases/tag/v0.3.0
 [0.2.0]: https://github.com/luzciles/corespread/releases/tag/v0.2.0
 [0.1.0]: https://github.com/luzciles/corespread/releases/tag/v0.1.0

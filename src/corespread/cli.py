@@ -7,6 +7,7 @@ Subcommands:
     pin       pin all threads of a process to one NUMA node
     bench     measure per-core utilization before/after an optimization
     watch     daemon: detect configured games, optimize, log telemetry
+    scan      discover installed Steam games and propose config rules
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, affinity, config, detector, policy, telemetry, topology
+from . import __version__, affinity, config, detector, policy, steam, telemetry, topology
 
 # ---------------------------------------------------------------- helpers
 
@@ -256,6 +257,113 @@ def cmd_watch(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fmt_size(num_bytes: int) -> str:
+    if num_bytes >= 1 << 30:
+        return f"{num_bytes / (1 << 30):.1f} GiB"
+    if num_bytes >= 1 << 20:
+        return f"{num_bytes / (1 << 20):.1f} MiB"
+    return f"{num_bytes / (1 << 10):.1f} KiB"
+
+
+def _default_steam_dir() -> Path:
+    for cand in (Path.home() / ".local/share/Steam", Path.home() / ".steam/steam"):
+        if cand.is_dir():
+            return cand
+    return Path.home() / ".local/share/Steam"
+
+
+def cmd_scan(args: argparse.Namespace) -> int:
+    steam_dir = (
+        Path(args.steam_dir).expanduser() if args.steam_dir else _default_steam_dir()
+    )
+    if not steam_dir.is_dir():
+        print(f"error: Steam directory not found: {steam_dir}", file=sys.stderr)
+        print("hint: pass --steam-dir /path/to/Steam", file=sys.stderr)
+        return 1
+
+    result = steam.discover(steam_dir)
+    games: list[steam.DiscoveredGame] = result["games"]
+
+    cfg, _ = config.load_first_existing(config.candidate_paths(args.config))
+    steam.mark_covered(games, cfg.games)
+
+    target = (
+        Path(args.config).expanduser() if args.config else config.default_config_path()
+    )
+
+    if args.json:
+        payload = {
+            "steam_dir": str(steam_dir),
+            "libraries": [str(p) for p in result["libraries"]],
+            "missing_libraries": [
+                {"path": p, "reason": r} for p, r in result["missing"]
+            ],
+            "games": [
+                {
+                    "appid": g.app.appid,
+                    "name": g.app.name,
+                    "status": g.status,
+                    "exe": str(g.exe.path) if g.exe else None,
+                    "exe_size": g.exe.size if g.exe else None,
+                    "exe_contains": g.exe_contains,
+                    "patterns": g.patterns,
+                    "anti_cheat": g.ac,
+                }
+                for g in games
+            ],
+        }
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    print(f"Steam directory : {steam_dir}")
+    print(f"Libraries found : {len(result['libraries'])}")
+    for path, reason in result["missing"]:
+        print(f"  NOT reachable  : {path} ({reason})")
+    print()
+
+    width = max((len(g.app.name) for g in games), default=10)
+    counts: dict[str, int] = {}
+    for g in games:
+        counts[g.status] = counts.get(g.status, 0) + 1
+        exe_txt = (
+            f"{g.exe.path.name} ({_fmt_size(g.exe.size)})" if g.exe else "-"
+        )
+        extra = ""
+        if g.status == "anti-cheat":
+            extra = "  [AC markers: " + ", ".join(g.ac) + "]"
+        elif g.status == "rule" and g.exe_contains:
+            extra = (
+                f'  -> exe_contains={g.exe_contains} patterns={g.patterns}'
+            )
+        print(f"  [{g.status:<12}] {g.app.name:<{width}}  {exe_txt}{extra}")
+
+    print()
+    n_rules = counts.get("rule", 0)
+    print(
+        f"Summary: {n_rules} new rule(s), {counts.get('covered', 0)} already "
+        f"covered, {counts.get('runtime', 0)} runtime/tool, "
+        f"{counts.get('anti-cheat', 0)} anti-cheat (skipped), "
+        f"{counts.get('no-exe', 0)} without game exe, "
+        f"{counts.get('not-installed', 0)} not installed, "
+        f"{counts.get('duplicate', 0)} duplicate."
+    )
+
+    if not args.write:
+        if n_rules:
+            print("\nNothing written. Re-run with --write to append these rules.")
+        return 0
+
+    written, backup = steam.append_rules(target, games)
+    if not written:
+        print("\nNothing to write (no new rules).")
+        return 0
+    print(f"\nWrote {len(written)} rule(s) to {target}")
+    if backup:
+        print(f"Backup: {backup}")
+    print("Note: 'corespread watch' picks up config changes on its next start.")
+    return 0
+
+
 # ----------------------------------------------------------------- main
 
 def build_parser() -> argparse.ArgumentParser:
@@ -304,6 +412,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--config", help="path to config.toml")
     sp.add_argument("--interval", type=float, help="override daemon.interval")
     sp.set_defaults(fn=cmd_watch)
+
+    sp = sub.add_parser("scan", help="discover installed Steam games, propose config rules")
+    sp.add_argument("--steam-dir", help="Steam install dir (default: ~/.local/share/Steam)")
+    sp.add_argument("--config", help="config.toml to check coverage against and write rules to")
+    sp.add_argument("--write", action="store_true",
+                    help="append proposed rules to the config (backs it up first)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+    sp.set_defaults(fn=cmd_scan)
     return p
 
 

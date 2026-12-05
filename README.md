@@ -23,6 +23,7 @@ measurement to verify any of it.
 | **Game detection** | Matches processes by `/proc/<pid>/comm` globs **and** `/proc/<pid>/exe` path fragments (Steam/Proton reliable), case-insensitive |
 | **Telemetry & bench** | Per-core busy % from `/proc/stat` (delta-based, USER_HZ-independent), JSONL history, before/after benchmark reports |
 | **Watch daemon** | Re-applies rules periodically (catches late thread spawns — new threads inherit the mask of their creator) |
+| **Steam auto-discovery** | `corespread scan` reads your Steam libraries (strictly read-only), finds each game's main executable, and proposes ready-made rules — anti-cheat titles and runtimes are skipped, unmounted libraries are reported |
 | **Zero dependencies** | Pure Python stdlib (ctypes for `sched_setaffinity`, sysfs/procfs parsing, tomllib). Python ≥ 3.11, Linux only |
 
 ## What this does NOT do
@@ -74,7 +75,11 @@ corespread pin --pid 12345 --node -1
 # 6. Measure before/after to verify any change actually does something
 corespread bench --pid 12345 --duration 30 --node 1
 
-# 7. Run as a daemon for all configured games
+# 7. Auto-discover Steam games and propose rules (read-only by default)
+corespread scan              # report: which games would get which rule
+corespread scan --write      # append proposed rules to the config (backup first)
+
+# 8. Run as a daemon for all configured games
 cp corespread.toml.example ~/.config/corespread/config.toml
 $EDITOR ~/.config/corespread/config.toml
 corespread watch
@@ -139,7 +144,7 @@ no responsibility for bans.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest          # 60+ tests, all offline (fake sysfs/proc trees)
+.venv/bin/pytest          # 110+ tests, all offline (fake sysfs/proc trees)
 .venv/bin/ruff check src tests
 ```
 
