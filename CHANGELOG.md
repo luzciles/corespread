@@ -6,6 +6,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- **Primary-GPU detection** for unambiguous auto NUMA pinning on multi-GPU
+  machines. The primary GPU is the boot VGA (`/sys/class/graphics/fb0`) or
+  the first DRM connector reporting a connected display; headless compute
+  cards (e.g. a dedicated LLM-inference GPU) are ignored. `corespread
+  topology` now prints the primary GPU and marks it as the auto-pinning
+  target.
+
+### Changed
+
+- `--node -1` (auto) now resolves to the **primary GPU's** NUMA node instead
+  of refusing to guess when GPUs span multiple nodes. Single-GPU systems and
+  an explicit `numa_node` behave exactly as before; auto is only refused when
+  no primary GPU can be detected *and* the GPUs still span multiple nodes.
+
+### Fixed
+
+- systemd user service `Documentation` URL corrected to the canonical repo
+  (`luzciles`, was `luzcile`).
+
 ## [0.1.0] - 2026-12-05
 
 ### Added
@@ -44,5 +67,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions CI: ruff + pytest on Python 3.11/3.12/3.13, sdist/wheel
   build job.
 
-[Unreleased]: https://github.com/luzciles/corespread/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/luzciles/corespread/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/luzciles/corespread/releases/tag/v0.2.0
 [0.1.0]: https://github.com/luzciles/corespread/releases/tag/v0.1.0

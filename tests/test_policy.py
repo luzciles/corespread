@@ -50,6 +50,29 @@ class TestResolveNumaNode:
         node, reason = policy.resolve_numa_node(GameRule(numa_node=None), make_topo())
         assert node is None and reason is None
 
+    def test_auto_uses_primary_gpu_node(self):
+        # Two GPU NUMA nodes, but a primary (display) GPU is known: auto must
+        # follow the primary GPU instead of bailing out as ambiguous.
+        topo = make_topo(gpu_nodes=(0, 1))
+        topo.primary_gpu = next(g for g in topo.gpus if g.numa == 1)
+        node, reason = policy.resolve_numa_node(GameRule(numa_node=-1), topo)
+        assert node == 1 and reason is None
+
+    def test_auto_primary_unknown_numa_falls_back(self):
+        # Primary GPU whose NUMA node is unknown -> old ambiguous behaviour.
+        topo = make_topo(gpu_nodes=(0, 1))
+        topo.primary_gpu = topology.GpuInfo(bdf="0000:99:00.0", vendor="0x1002",
+                                            device="0x7550", numa=None)
+        node, reason = policy.resolve_numa_node(GameRule(numa_node=-1), topo)
+        assert node is None and "multiple NUMA nodes" in reason
+
+    def test_auto_primary_single_node_consistent(self):
+        # Single GPU node that is also the primary -> same answer either way.
+        topo = make_topo(gpu_nodes=(1,))
+        topo.primary_gpu = topo.gpus[0]
+        node, reason = policy.resolve_numa_node(GameRule(numa_node=-1), topo)
+        assert node == 1 and reason is None
+
 
 @pytest.fixture
 def fake_process(monkeypatch):
@@ -121,3 +144,14 @@ class TestOptimize:
         topo = make_topo(gpu_nodes=(0, 1))
         res = policy.optimize(4242, GameRule(repair_affinity=False, numa_node=-1), topo)
         assert any("multiple NUMA nodes" in s for s in res.skipped)
+
+    def test_auto_numa_uses_primary_gpu(self, fake_process):
+        # With a primary (display) GPU on node 1, auto NUMA must pin to node 1
+        # rather than reporting ambiguity — the point of the primary-GPU feature
+        # (games render there; a headless compute card on the other node is
+        # deliberately ignored).
+        topo = make_topo(gpu_nodes=(0, 1))
+        topo.primary_gpu = next(g for g in topo.gpus if g.numa == 1)
+        res = policy.optimize(4242, GameRule(repair_affinity=False, numa_node=-1), topo)
+        assert any("pinned" in a and "NUMA node 1" in a for a in res.actions)
+        assert fake_process["set_calls"] == [(4242, [2, 3])]

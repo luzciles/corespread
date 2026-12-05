@@ -71,9 +71,12 @@ def cmd_topology(args: argparse.Namespace) -> int:
         for g in topo.gpus:
             node = f"NUMA node {g.numa}" if g.numa is not None else "NUMA unknown"
             print(f"  {g.bdf}  {g.vendor_name} dev {g.device}  -> {node}")
-        if topo.num_numa_nodes > 1 and len(topo.gpu_nodes()) > 1:
-            print("  NOTE: GPUs span multiple NUMA nodes — auto-pinning is")
-            print("        ambiguous here; set numa_node explicitly per game.")
+        if topo.primary_gpu is not None:
+            pg = topo.primary_gpu
+            print(f"  primary GPU: {pg.bdf} -> NUMA node {pg.numa}  (auto-pinning target)")
+        if topo.num_numa_nodes > 1 and len(topo.gpu_nodes()) > 1 and topo.primary_gpu is None:
+            print("  NOTE: GPUs span multiple NUMA nodes and no primary GPU was")
+            print("        detected — auto-pinning is ambiguous; set numa_node per game.")
     else:
         print("GPUs      : none detected (VGA/3D class)")
     return 0
@@ -280,7 +283,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("pin", help="pin all threads to one NUMA node")
     sp.add_argument("--pid", type=int, required=True)
     sp.add_argument("--node", type=int, required=True,
-                    help="NUMA node id, or -1 for auto (GPU node, if unambiguous)")
+                    help="NUMA node id, or -1 for auto (primary GPU's NUMA node)")
     sp.add_argument("--physical-only", action="store_true",
                     help="use one logical CPU per physical core (no SMT siblings)")
     sp.add_argument("--repair", action="store_true",

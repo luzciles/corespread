@@ -66,9 +66,9 @@ corespread status --pid $(pgrep -f fallout4)
 # 4. If threads are restricted: repair them (all threads, verified)
 corespread repair --pid 12345
 
-# 5. On multi-NUMA machines: pin the game to the GPU's NUMA node
+# 5. On multi-NUMA machines: pin the game to the primary GPU's NUMA node
 corespread pin --pid 12345 --node 1
-# or auto-detect the GPU node (only if all GPUs are on one node):
+# or auto-detect the primary (display) GPU's node:
 corespread pin --pid 12345 --node -1
 
 # 6. Measure before/after to verify any change actually does something

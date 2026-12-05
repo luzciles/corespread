@@ -97,12 +97,14 @@ NUMA nodes  : 2
 GPUs:
   0000:23:00.0  AMD dev 0x7550  -> NUMA node 1
   0000:43:00.0  AMD dev 0x7550  -> NUMA node 0
+  primary GPU: 0000:23:00.0 -> NUMA node 1  (auto-pinning target)
 ```
 
-Because the two GPUs sit on *different* nodes, `numa_node = -1` (auto)
-is ambiguous here and corespread refuses to guess — it reports the
-ambiguity and asks for an explicit node. On single-GPU multi-node systems
-auto works.
+Here the two GPUs sit on *different* nodes, but only one is the **primary**
+GPU — the boot VGA, or the card with a connected display. `numa_node = -1`
+(auto) therefore resolves to the primary GPU's node (node 1) and ignores
+the headless compute card on node 0. Auto is only refused when no primary
+GPU can be detected *and* the GPUs still span multiple nodes.
 
 `--physical-only` pins to one logical CPU per physical core (SMT sibling
 detection via `/sys/devices/system/cpu/cpuN/topology/thread_siblings_list`),

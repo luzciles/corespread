@@ -40,9 +40,10 @@ restores state.
 
 `policy.optimize(pid, rule, topo, dry_run)` is a pure decision function
 over injected topology; it never touches the CLI. `resolve_numa_node`
-encodes the auto-node semantics (`None` = no pinning, `-1` = GPU node if
-unambiguous, `>= 0` = explicit) in one place, with explicit skip reasons
-that surface in the CLI and telemetry.
+encodes the auto-node semantics (`None` = no pinning, `-1` = primary GPU's
+node when detectable, else the single GPU node if unambiguous, `>= 0` =
+explicit) in one place, with explicit skip reasons that surface in the CLI
+and telemetry.
 
 ### 4. Never trust a return code alone
 

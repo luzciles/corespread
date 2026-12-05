@@ -46,6 +46,48 @@ def _read(path: Path) -> str:
         return ""
 
 
+def _bdf_from_device_symlink(path: Path) -> str | None:
+    """Resolve a sysfs ``device`` symlink to its PCI BDF (directory basename)."""
+    try:
+        if not path.exists():
+            return None
+        return path.resolve().name or None
+    except OSError:
+        return None
+
+
+def detect_primary_gpu_bdf(root: Path = Path("/sys")) -> str | None:
+    """Best-effort detection of the primary (display / boot-VGA) GPU's PCI BDF.
+
+    Games render on the GPU that drives a display or the system console; a
+    headless compute GPU (e.g. a dedicated LLM-inference card) should be
+    ignored for NUMA placement. Signals, in order:
+
+    1. ``fb0`` — the boot framebuffer console device.
+    2. the first DRM card reporting a *connected* display output.
+
+    Returns ``None`` when neither signal exists, so callers keep their old
+    behaviour.
+    """
+    root = Path(root)
+    bdf = _bdf_from_device_symlink(root / "class/graphics/fb0/device")
+    if bdf:
+        return bdf
+    drm = root / "class/drm"
+    if drm.is_dir():
+        for conn in sorted(drm.glob("card[0-9]-*")):
+            try:
+                if (conn / "status").read_text(errors="ignore").strip() != "connected":
+                    continue
+            except OSError:
+                continue
+            card = drm / conn.name.split("-")[0]  # "card2-DP-3" -> "card2"
+            bdf = _bdf_from_device_symlink(card / "device")
+            if bdf:
+                return bdf
+    return None
+
+
 @dataclass
 class GpuInfo:
     """A VGA/3D controller found on the PCI bus."""
@@ -69,6 +111,9 @@ class CpuTopology:
     # cpu -> SMT siblings (logical CPUs sharing one physical core), incl. itself
     siblings: dict[int, list[int]] = field(default_factory=dict)
     gpus: list[GpuInfo] = field(default_factory=list)
+    # GPU that games actually render on (boot-VGA / connected display). Auto
+    # NUMA pinning targets this card's node and ignores headless compute GPUs.
+    primary_gpu: GpuInfo | None = None
 
     @property
     def num_numa_nodes(self) -> int:
@@ -147,5 +192,14 @@ def load(sysfs: str | Path = "/sys") -> CpuTopology:
                     numa=numa,
                 )
             )
+
+    # Identify the primary (display / boot) GPU so auto NUMA pinning targets
+    # the card games render on and ignores headless compute GPUs.
+    primary_bdf = detect_primary_gpu_bdf(root)
+    if primary_bdf:
+        for g in topo.gpus:
+            if g.bdf == primary_bdf:
+                topo.primary_gpu = g
+                break
 
     return topo

@@ -14,7 +14,7 @@
 
 [Unit]
 Description=corespread — game CPU affinity & NUMA optimizer daemon
-Documentation=https://github.com/luzcile/corespread/blob/main/README.md
+Documentation=https://github.com/luzciles/corespread/blob/main/README.md
 After=default.target
 
 [Service]

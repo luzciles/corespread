@@ -34,8 +34,10 @@ telemetry_dir = "~/.local/state/corespread"
 # repair_affinity = true
 #
 # NUMA pinning (multi-node CPUs like Threadripper/EPYC only):
-#   numa_node = -1   auto: GPU's NUMA node — only works unambiguously
-#                    when all GPUs sit on the SAME node
+#   numa_node = -1   auto: the PRIMARY GPU's NUMA node. The primary GPU is
+#                    detected as the boot-VGA (fb0) or the card with a
+#                    connected display; headless compute GPUs (e.g. a
+#                    dedicated LLM-inference card) are ignored.
 #   numa_node = 0/1  explicit node (see `corespread topology`)
 #   numa_physical_only = true  one logical CPU per physical core (no SMT)
 #

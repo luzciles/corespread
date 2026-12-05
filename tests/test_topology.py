@@ -10,7 +10,28 @@ def _write(path, text: str):
     path.write_text(text + "\n")
 
 
-def make_fake_sysfs(root):
+def _add_fb0(root, bdf: str):
+    """Create a boot-VGA fb0 whose 'device' symlink resolves to <bdf>."""
+    target = root / "bus/pci/devices" / bdf
+    target.mkdir(parents=True, exist_ok=True)
+    fb0 = root / "class/graphics/fb0"
+    fb0.mkdir(parents=True, exist_ok=True)
+    (fb0 / "device").symlink_to(target)
+
+
+def _add_connected_drm(root, card: str, bdf: str):
+    """Create a DRM <card> with one 'connected' output pointing at <bdf>."""
+    target = root / "bus/pci/devices" / bdf
+    target.mkdir(parents=True, exist_ok=True)
+    drm = root / "class/drm"
+    (drm / card).mkdir(parents=True, exist_ok=True)
+    (drm / card / "device").symlink_to(target)
+    conn = drm / f"{card}-DP-1"
+    conn.mkdir(parents=True, exist_ok=True)
+    (conn / "status").write_text("connected\n")
+
+
+def make_fake_sysfs(root, fb0: bool = False, drm_connected: bool = False):
     """4 logical CPUs / 2 physical cores / 2 NUMA nodes / 2 GPUs (1 unknown)."""
     _write(root / "devices/system/cpu/online", "0-1,16-17")
     _write(root / "devices/system/node/node0/cpulist", "0,16")
@@ -28,6 +49,10 @@ def make_fake_sysfs(root):
     _write(root / "bus/pci/devices/0000:43:00.0/device", "0x7550")
     _write(root / "bus/pci/devices/0000:43:00.0/numa_node", "-1")
     _write(root / "bus/pci/devices/0000:00:14.0/class", "0x0c0330")  # USB — not a GPU
+    if fb0:
+        _add_fb0(root, "0000:23:00.0")
+    if drm_connected:
+        _add_connected_drm(root, "card2", "0000:23:00.0")
 
 
 class TestParseCpuList:
@@ -79,3 +104,39 @@ class TestLoad:
         assert topo.online == []
         assert topo.gpus == []
         assert topo.num_numa_nodes == 0
+
+    def test_primary_gpu_from_fb0(self, tmp_path):
+        make_fake_sysfs(tmp_path, fb0=True)
+        topo = topology.load(tmp_path)
+        assert topo.primary_gpu is not None
+        assert topo.primary_gpu.bdf == "0000:23:00.0"
+        assert topo.primary_gpu.numa == 0
+
+    def test_primary_gpu_from_connected_display(self, tmp_path):
+        make_fake_sysfs(tmp_path, drm_connected=True)
+        topo = topology.load(tmp_path)
+        assert topo.primary_gpu is not None
+        assert topo.primary_gpu.bdf == "0000:23:00.0"
+
+    def test_no_primary_signal_leaves_none(self, tmp_path):
+        make_fake_sysfs(tmp_path)  # neither fb0 nor a connected display
+        topo = topology.load(tmp_path)
+        assert topo.primary_gpu is None
+
+
+class TestDetectPrimaryGpu:
+    def test_fb0_signal(self, tmp_path):
+        _add_fb0(tmp_path, "0000:23:00.0")
+        assert topology.detect_primary_gpu_bdf(tmp_path) == "0000:23:00.0"
+
+    def test_drm_connected_fallback(self, tmp_path):
+        _add_connected_drm(tmp_path, "card2", "0000:23:00.0")
+        assert topology.detect_primary_gpu_bdf(tmp_path) == "0000:23:00.0"
+
+    def test_fb0_takes_precedence_over_drm(self, tmp_path):
+        _add_fb0(tmp_path, "0000:23:00.0")
+        _add_connected_drm(tmp_path, "card1", "0000:43:00.0")
+        assert topology.detect_primary_gpu_bdf(tmp_path) == "0000:23:00.0"
+
+    def test_no_signal_returns_none(self, tmp_path):
+        assert topology.detect_primary_gpu_bdf(tmp_path) is None

@@ -39,7 +39,13 @@ def resolve_numa_node(rule: GameRule, topo: topology.CpuTopology) -> tuple[int |
         if rule.numa_node not in topo.node_cpus:
             return None, f"NUMA node {rule.numa_node} does not exist on this machine"
         return rule.numa_node, None
-    # numa_node == -1 -> auto: use the GPU's node, but only if unambiguous
+    # numa_node == -1 -> auto. Prefer the PRIMARY (display / boot-VGA) GPU's
+    # NUMA node: games render on that card, while a headless compute GPU (e.g.
+    # a dedicated LLM-inference card) is deliberately ignored. Falls back to
+    # the previous behaviour when no primary GPU could be detected.
+    pg = topo.primary_gpu
+    if pg is not None and pg.numa is not None and pg.numa in topo.node_cpus:
+        return pg.numa, None
     gpu_nodes = topo.gpu_nodes()
     if len(gpu_nodes) == 1:
         return next(iter(gpu_nodes)), None
@@ -47,7 +53,8 @@ def resolve_numa_node(rule: GameRule, topo: topology.CpuTopology) -> tuple[int |
         return None, "auto NUMA: no GPU with known NUMA affinity found"
     return None, (
         "auto NUMA: GPUs span multiple NUMA nodes "
-        f"({sorted(gpu_nodes)}) — set numa_node explicitly in the config"
+        f"({sorted(gpu_nodes)}) and no primary GPU was detected — "
+        f"set numa_node explicitly in the config"
     )
 
 
