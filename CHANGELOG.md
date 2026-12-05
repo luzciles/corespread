@@ -6,6 +6,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-06
+
+### Added
+
+- **MangoHud CSV telemetry analysis** (`corespread analyze`): reads the
+  invisible background logs written by MangoHud (`~/.local/state/mangohud`
+  by default; `--dir` / `--csv` to override) and classifies each game from
+  its real sessions: `gpu_bound`, `cpu_bound`, `mixed` or
+  `insufficient-data`. Reports per game: fps avg/min, frametime avg/p99,
+  system-wide cpu_load and gpu_load averages, the session list, and a
+  frozen-tail note when a session ends paused. Every classification comes
+  with an honest affinity recommendation (repair-only; no pinning for
+  CPU-bound titles). `--json` prints a machine-readable report.
+- Test suite for the analysis (`tests/test_analyze.py`): CSV parsing
+  (real MangoHud 0.8.x layout, malformed rows, rejected files),
+  statistics, classification thresholds incl. boundaries, frozen-tail
+  detection, per-game grouping, and the CLI paths.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added
@@ -93,7 +111,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions CI: ruff + pytest on Python 3.11/3.12/3.13, sdist/wheel
   build job.
 
-[Unreleased]: https://github.com/luzciles/corespread/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/luzciles/corespread/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/luzciles/corespread/releases/tag/v0.4.0
 [0.3.0]: https://github.com/luzciles/corespread/releases/tag/v0.3.0
 [0.2.0]: https://github.com/luzciles/corespread/releases/tag/v0.2.0
 [0.1.0]: https://github.com/luzciles/corespread/releases/tag/v0.1.0

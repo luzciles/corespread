@@ -8,6 +8,7 @@ Subcommands:
     bench     measure per-core utilization before/after an optimization
     watch     daemon: detect configured games, optimize, log telemetry
     scan      discover installed Steam games and propose config rules
+    analyze   classify MangoHud CSV logs: CPU- vs GPU-bound per game
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, affinity, config, detector, policy, steam, telemetry, topology
+from . import __version__, affinity, analyze, config, detector, policy, steam, telemetry, topology
 
 # ---------------------------------------------------------------- helpers
 
@@ -364,6 +365,34 @@ def cmd_scan(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_analyze(args: argparse.Namespace) -> int:
+    if args.csv:
+        path = Path(args.csv).expanduser()
+        session = analyze.parse_session_file(path)
+        if session is None or not session.samples:
+            print(f"error: not a readable MangoHud CSV: {path}", file=sys.stderr)
+            return 1
+        sessions = [session]
+        source = str(path)
+    else:
+        directory = Path(args.dir).expanduser() if args.dir else analyze.DEFAULT_LOG_DIR
+        if not directory.is_dir():
+            print(f"error: MangoHud log directory not found: {directory}", file=sys.stderr)
+            print("hint: pass --dir /path/to/mangohud/logs or --csv FILE", file=sys.stderr)
+            return 1
+        sessions = analyze.discover_sessions(directory)
+        source = str(directory)
+
+    reports = analyze.analyze_sessions(sessions)
+    if args.json:
+        payload = analyze.reports_to_json(reports)
+        payload["source"] = source
+        print(json.dumps(payload, indent=2))
+    else:
+        print(analyze.format_report(reports))
+    return 0
+
+
 # ----------------------------------------------------------------- main
 
 def build_parser() -> argparse.ArgumentParser:
@@ -420,6 +449,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="append proposed rules to the config (backs it up first)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
     sp.set_defaults(fn=cmd_scan)
+
+    sp = sub.add_parser("analyze", help="classify MangoHud CSV logs: CPU- vs GPU-bound")
+    sp.add_argument("--dir", help="MangoHud CSV directory (default: ~/.local/state/mangohud)")
+    sp.add_argument("--csv", help="analyze a single CSV file instead of a directory")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+    sp.set_defaults(fn=cmd_analyze)
     return p
 
 

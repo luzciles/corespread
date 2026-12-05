@@ -2,7 +2,7 @@
 
 ## Honest status
 
-**No public game benchmarks exist yet.** This project is at v0.3.0; the
+**No public game benchmarks exist yet.** This project is at v0.4.0; the
 claims in the README are deliberately conservative and derived from
 kernel documentation plus on-machine verification, not from cherry-picked
 FPS numbers. This page defines *how* to measure, so results are comparable
@@ -45,8 +45,9 @@ What `bench` reports:
    spread over both NUMA nodes while the GPU sits on one?
 2. **Per-core spread after pinning** — all busy % should live on one
    node's CPUs.
-3. **1 % lows / frame times** (use MangoHud or Gamescope's built-in
-   metrics) — the metric that matters for feel, not averages.
+3. **1 % lows / frame times** (MangoHud CSV logs, analyzed with
+   `corespread analyze`, or Gamescope's built-in metrics) — the metric
+   that matters for feel, not averages.
 
 ## Reference machine (for reproducing documented behavior)
 

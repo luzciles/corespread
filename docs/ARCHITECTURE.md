@@ -12,7 +12,8 @@ corespread
 │   ├── config.py        TOML rules (tomllib), search order, validation
 │   ├── policy.py        decision layer: repair / pin / skip, dry-run
 │   ├── telemetry.py     /proc/stat deltas → per-core busy %, node averages
-│   └── cli.py           argparse: topology, status, repair, pin, bench, watch, scan
+│   ├── analyze.py       MangoHud CSV analysis: bound classification, advice
+│   └── cli.py           argparse: topology, status, repair, pin, bench, watch, scan, analyze
 ├── tests/               pytest; fake sysfs/proc trees; child-process proof
 ├── docs/                this file, HOW_IT_WORKS.md, BENCHMARKS.md
 ├── packaging/           systemd user service
@@ -79,6 +80,20 @@ timestamped backup first and re-reads the result through `config.load()`
 so a malformed write can never leave a broken config behind (the backup is
 restored on validation failure).
 
+### 8. Analysis is a heuristic over logged data, not a measurement of the game
+
+`corespread analyze` reads MangoHud CSVs — real-session data the user
+already logs invisibly. Two honesty constraints shape it: `cpu_load` is
+the **system-wide** load across all logical CPUs (a game using half the
+machine reads ~50 %, not ~100 %), and logs contain menus and loading
+screens. The classification thresholds (`analyze.py`: gpu_bound at avg
+gpu_load ≥ 90 %, cpu_bound at avg cpu_load ≥ 60 % while gpu_load < 75 %)
+are deliberately conservative, exported as named constants, and
+documented as heuristics; fewer than 10 samples classify as
+`insufficient-data` instead of guessing. The recommendation is always
+repair-only (`repair_affinity = true`, no `numa_node`) — analyze advises,
+it never changes anything itself.
+
 ## Data flow (watch mode)
 
 ```
@@ -116,4 +131,20 @@ appmanifest_*.acf ──> installed_apps() ──> InstalledApp(appid, name,
               report (default) ─ or ─ --write:
                 backup ─> append [[games]] ─> config.load() validates
                 (backup restored on failure)
+```
+
+## Data flow (analyze mode)
+
+```
+~/.local/state/mangohud/*.csv ──> parse_session_file()
+   name: <process>_<date>_<time>.csv  →  process / date / time
+   3 header lines; column map from line 3; malformed rows skipped
+                     │
+        group by process ──> per-session Stats + per-game aggregate
+                     │        (fps avg/min, frametime avg/p99,
+                     │         cpu/gpu load, frozen-tail detection)
+                     │
+              classify(): gpu_bound / cpu_bound / mixed / insufficient
+                     │
+              report (default) ─ or ─ --json
 ```

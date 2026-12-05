@@ -16,6 +16,10 @@
 # libraries automatically (read-only report; `--write` appends them here
 # after a backup). Generated rules are repair-only; anti-cheat titles and
 # runtimes are skipped automatically, unmounted libraries are reported.
+#
+# Tip: `corespread analyze` reads the MangoHud CSV logs of your real game
+# sessions and classifies each game gpu_bound / cpu_bound / mixed — with
+# an affinity recommendation you can apply as a rule here.
 
 [daemon]
 # seconds between detection/optimization cycles in `corespread watch`
