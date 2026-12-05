@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local state / telemetry output
+*.jsonl
+telemetry/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store

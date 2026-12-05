@@ -1,0 +1,51 @@
+# corespread configuration
+#
+# Copy to one of:
+#   ~/.config/corespread/config.toml   (recommended)
+#   ./corespread.toml                  (working directory)
+#
+# Every [[games]] entry is one rule. The first rule that matches a process
+# wins for detection; rules are applied independently (a process matching
+# several rules gets every matching rule applied).
+#
+# Matching channels (both case-insensitive):
+#   patterns      -> globs against /proc/<pid>/comm  (max 15 chars!)
+#   exe_contains  -> substrings against the full /proc/<pid>/exe path
+
+[daemon]
+# seconds between detection/optimization cycles in `corespread watch`
+interval = 5.0
+# where telemetry/benchmark JSONL files are written ("~" is expanded)
+telemetry_dir = "~/.local/state/corespread"
+
+# ------------------------------------------------------------------------
+# Examples — adapt to your games. Remove the leading "# " to activate.
+
+# Native Linux game, repair broken affinity only (default policy):
+# [[games]]
+# patterns = ["mygame*"]
+# repair_affinity = true
+
+# Steam/Proton title — match by exe path fragment instead of comm
+# (comm is truncated to 15 chars, exe paths are not):
+# [[games]]
+# exe_contains = ["steamapps/common/fallout 4"]
+# patterns = ["Fallout4*"]
+# repair_affinity = true
+#
+# NUMA pinning (multi-node CPUs like Threadripper/EPYC only):
+#   numa_node = -1   auto: GPU's NUMA node — only works unambiguously
+#                    when all GPUs sit on the SAME node
+#   numa_node = 0/1  explicit node (see `corespread topology`)
+#   numa_physical_only = true  one logical CPU per physical core (no SMT)
+#
+# [[games]]
+# exe_contains = ["steamapps/common/monsterhunterwilds"]
+# repair_affinity = true
+# numa_node = 1
+# numa_physical_only = false
+#
+# Anti-cheat warning: some online games (e.g. titles with kernel-level or
+# user-space anti-cheat) treat external affinity manipulation as tampering
+# and may ban you. Check the game's policy BEFORE enabling rules for it.
+# When in doubt: leave anti-cheat online games unconfigured.

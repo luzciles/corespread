@@ -1,0 +1,1 @@
+Darum ein Programm für mein Betriebsystem oder für SPiele zu schreiben welches dafür sorgt das ungeachtet vom spiel die CPU Lasst immer auf alle kerne parralelisiert wird ohne das das spiel dass selber können muss

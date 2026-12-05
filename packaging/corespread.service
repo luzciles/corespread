@@ -1,0 +1,27 @@
+# corespread systemd user service
+#
+# Install (user-level, no root needed):
+#   mkdir -p ~/.config/systemd/user
+#   cp packaging/corespread.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now corespread.service
+#
+# Notes:
+# - Runs `corespread watch` which reads ~/.config/corespread/config.toml.
+# - Telemetry lands in ~/.local/state/corespread/ (JSONL, daily files).
+# - The service can only adjust affinity of processes owned by your user —
+#   that is exactly the scope needed for games you launch yourself.
+
+[Unit]
+Description=corespread — game CPU affinity & NUMA optimizer daemon
+Documentation=https://github.com/luzcile/corespread/blob/main/README.md
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/corespread watch
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

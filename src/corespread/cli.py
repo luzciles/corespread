@@ -1,0 +1,317 @@
+"""Command-line interface for corespread.
+
+Subcommands:
+    topology  show CPU/NUMA/GPU topology of this machine
+    status    per-core utilization + affinity overview (optionally --pid)
+    repair    restore full CPU affinity for all threads of a process
+    pin       pin all threads of a process to one NUMA node
+    bench     measure per-core utilization before/after an optimization
+    watch     daemon: detect configured games, optimize, log telemetry
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+from . import __version__, affinity, config, detector, policy, telemetry, topology
+
+# ---------------------------------------------------------------- helpers
+
+def _bar(pct: float, width: int = 30) -> str:
+    filled = int(round(pct / 100.0 * width))
+    return "█" * filled + "░" * (width - filled)
+
+
+def _fmt_cpus(cpus: list[int]) -> str:
+    """Compact range notation: [0,1,2,3,8] -> '0-3,8'."""
+    if not cpus:
+        return "(none)"
+    parts: list[str] = []
+    start = prev = cpus[0]
+    for c in cpus[1:]:
+        if c == prev + 1:
+            prev = c
+            continue
+        parts.append(str(start) if start == prev else f"{start}-{prev}")
+        start = prev = c
+    parts.append(str(start) if start == prev else f"{start}-{prev}")
+    return ",".join(parts)
+
+
+def _state_dir(cfg: config.Config) -> Path:
+    d = Path(cfg.telemetry_dir).expanduser()
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _log_line(state_dir: Path, record: dict) -> Path:
+    name = time.strftime("corespread-%Y%m%d.jsonl", time.localtime())
+    path = state_dir / name
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return path
+
+
+# ------------------------------------------------------------- commands
+
+def cmd_topology(args: argparse.Namespace) -> int:
+    topo = topology.load()
+    print(f"Online CPUs : {len(topo.online)}  ({_fmt_cpus(topo.online)})")
+    print(f"NUMA nodes  : {topo.num_numa_nodes}")
+    for node, cpus in sorted(topo.node_cpus.items()):
+        phys = topo.physical_cores(cpus)
+        print(f"  node {node}: cpus {_fmt_cpus(cpus)}  "
+              f"({len(cpus)} logical, {len(phys)} physical)")
+    if topo.gpus:
+        print("GPUs:")
+        for g in topo.gpus:
+            node = f"NUMA node {g.numa}" if g.numa is not None else "NUMA unknown"
+            print(f"  {g.bdf}  {g.vendor_name} dev {g.device}  -> {node}")
+        if topo.num_numa_nodes > 1 and len(topo.gpu_nodes()) > 1:
+            print("  NOTE: GPUs span multiple NUMA nodes — auto-pinning is")
+            print("        ambiguous here; set numa_node explicitly per game.")
+    else:
+        print("GPUs      : none detected (VGA/3D class)")
+    return 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    usage = telemetry.sample(args.duration)
+    topo = topology.load()
+
+    if args.json:
+        payload: dict = {"per_core_busy_pct": usage}
+        if args.pid:
+            payload["process"] = _process_info(args.pid, topo)
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    print(f"Per-core utilization over {args.duration:.1f}s:")
+    for core in sorted(usage):
+        print(f"  cpu{core:<3} {_bar(usage[core])} {usage[core]:5.1f}%")
+    for node, cpus in sorted(topo.node_cpus.items()):
+        avg = telemetry.node_usage(usage, cpus)
+        print(f"  node {node} avg: {avg:5.1f}%")
+
+    if args.pid:
+        info = _process_info(args.pid, topo)
+        print(f"\nProcess {args.pid} ({info['comm']}):")
+        print(f"  threads        : {info['threads']}")
+        print(f"  effective CPUs : {_fmt_cpus(info['effective_cpus'])}")
+        if info["restricted_threads"]:
+            print(f"  RESTRICTED     : {info['restricted_threads']} thread(s) "
+                  f"below full mask — run: corespread repair --pid {args.pid}")
+        else:
+            print("  restricted     : none")
+    return 0
+
+
+def _process_info(pid: int, topo: topology.CpuTopology) -> dict:
+    online = topo.online or affinity.get_affinity(0)
+    comm = "?"
+    try:
+        comm = (Path("/proc") / str(pid) / "comm").read_text().strip()
+    except OSError:
+        comm = "<not found>"
+    restricted = affinity.restricted_threads(pid, online)
+    return {
+        "pid": pid,
+        "comm": comm,
+        "threads": len(affinity.thread_ids(pid)),
+        "effective_cpus": affinity.effective_cpus(pid),
+        "restricted_threads": len(restricted),
+    }
+
+
+def _apply_one(args: argparse.Namespace, rule: policy.GameRule, label: str) -> int:
+    topo = topology.load()
+    result = policy.optimize(args.pid, rule, topo, dry_run=args.dry_run)
+    print(f"{label} pid {args.pid}:")
+    for a in result.actions:
+        print(f"  ✓ {a}")
+    for s in result.skipped:
+        print(f"  – {s}")
+    if not result.actions and not result.skipped:
+        print("  (nothing to do)")
+    return 0 if result.changed or result.skipped else 1
+
+
+def cmd_repair(args: argparse.Namespace) -> int:
+    rule = policy.GameRule(repair_affinity=True, numa_node=None)
+    return _apply_one(args, rule, "repair" if not args.dry_run else "repair (dry-run)")
+
+
+def cmd_pin(args: argparse.Namespace) -> int:
+    rule = policy.GameRule(
+        repair_affinity=args.repair,
+        numa_node=args.node,
+        numa_physical_only=args.physical_only,
+    )
+    label = "pin" if not args.dry_run else "pin (dry-run)"
+    return _apply_one(args, rule, label)
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    topo = topology.load()
+    rule = policy.GameRule(repair_affinity=True, numa_node=args.node)
+
+    print(f"Phase 1/2: baseline measurement ({args.duration:.0f}s) …")
+    before = telemetry.sample(args.duration)
+
+    if args.apply:
+        result = policy.optimize(args.pid, rule, topo)
+        print(f"Phase 2/2: applied optimization, measuring ({args.duration:.0f}s) …")
+        for a in result.actions:
+            print(f"  ✓ {a}")
+        for s in result.skipped:
+            print(f"  – {s}")
+        after = telemetry.sample(args.duration)
+        applied = True
+    else:
+        print(f"Phase 2/2: no changes (--no-apply), measuring ({args.duration:.0f}s) …")
+        after = telemetry.sample(args.duration)
+        applied = False
+        result = policy.OptimizeResult(pid=args.pid)
+
+    def _avg(usage: dict[int, float], cpus: list[int]) -> float:
+        vals = [usage[c] for c in cpus if c in usage]
+        return round(sum(vals) / len(vals), 1) if vals else 0.0
+
+    report = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "pid": args.pid,
+        "duration_s": args.duration,
+        "applied": applied,
+        "actions": result.actions,
+        "baseline_avg_pct": _avg(before, topo.online),
+        "after_avg_pct": _avg(after, topo.online),
+        "baseline_per_core": before,
+        "after_per_core": after,
+        "baseline_by_node": {n: _avg(before, c) for n, c in sorted(topo.node_cpus.items())},
+        "after_by_node": {n: _avg(after, c) for n, c in sorted(topo.node_cpus.items())},
+    }
+    path = _log_line(_state_dir(config.Config()), report)
+
+    print(f"\nOverall avg busy: {report['baseline_avg_pct']}% -> {report['after_avg_pct']}%")
+    for node in sorted(report["baseline_by_node"]):
+        b, a = report["baseline_by_node"][node], report["after_by_node"][node]
+        print(f"  NUMA node {node}: {b}% -> {a}%")
+    print(f"Report written to: {path}")
+    print("For a meaningful result keep the workload identical between phases")
+    print("(same scene, same settings). See docs/BENCHMARKS.md.")
+    return 0
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    cfg, used_path = config.load_first_existing(config.candidate_paths(args.config))
+    if used_path is None:
+        print("No config file found. Looked at:", file=sys.stderr)
+        for c in config.candidate_paths(None):
+            print(f"  {c}", file=sys.stderr)
+        print("Copy corespread.toml.example to one of these and adapt it.", file=sys.stderr)
+        return 2
+    interval = args.interval or cfg.watch_interval
+    state = _state_dir(cfg)
+    topo = topology.load()
+    print(f"Watching (interval {interval:.0f}s, config {used_path}) — Ctrl-C to stop.")
+    print(f"Telemetry: {state}")
+
+    warned: set[tuple[int, str]] = set()
+    try:
+        while True:
+            cycle_start = time.time()
+            for rule in cfg.games:
+                for gp in detector.find(rule.patterns, rule.exe_contains):
+                    res = policy.optimize(gp.pid, rule, topo)
+                    if res.actions:
+                        rec = {
+                            "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                            "pid": gp.pid,
+                            "comm": gp.comm,
+                            "actions": res.actions,
+                        }
+                        _log_line(state, rec)
+                        print(f"[{gp.pid}] {gp.comm}: " + "; ".join(res.actions))
+                    elif res.skipped and (gp.pid, res.skipped[0]) not in warned:
+                        warned.add((gp.pid, res.skipped[0]))
+                        print(f"[{gp.pid}] {gp.comm}: {res.skipped[0]}")
+            usage = telemetry.sample(min(interval, 2.0))
+            _log_line(state, {
+                "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                "type": "telemetry",
+                "per_core_busy_pct": usage,
+            })
+            sleep_for = interval - (time.time() - cycle_start)
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+    return 0
+
+
+# ----------------------------------------------------------------- main
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="corespread",
+        description="Linux game CPU affinity & NUMA placement optimizer. "
+                    "Honest scope: see README 'What this does NOT do'.",
+    )
+    p.add_argument("--version", action="version", version=f"corespread {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("topology", help="show CPU/NUMA/GPU topology").set_defaults(fn=cmd_topology)
+
+    sp = sub.add_parser("status", help="per-core utilization + process affinity")
+    sp.add_argument("--pid", type=int, help="also inspect this process")
+    sp.add_argument("--duration", type=float, default=2.0, help="sampling window (s)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+    sp.set_defaults(fn=cmd_status)
+
+    sp = sub.add_parser("repair", help="restore full CPU affinity (all threads)")
+    sp.add_argument("--pid", type=int, required=True)
+    sp.add_argument("--dry-run", action="store_true")
+    sp.set_defaults(fn=cmd_repair)
+
+    sp = sub.add_parser("pin", help="pin all threads to one NUMA node")
+    sp.add_argument("--pid", type=int, required=True)
+    sp.add_argument("--node", type=int, required=True,
+                    help="NUMA node id, or -1 for auto (GPU node, if unambiguous)")
+    sp.add_argument("--physical-only", action="store_true",
+                    help="use one logical CPU per physical core (no SMT siblings)")
+    sp.add_argument("--repair", action="store_true",
+                    help="also repair restricted affinity before pinning")
+    sp.add_argument("--dry-run", action="store_true")
+    sp.set_defaults(fn=cmd_pin)
+
+    sp = sub.add_parser("bench", help="measure before/after utilization for a pid")
+    sp.add_argument("--pid", type=int, required=True)
+    sp.add_argument("--duration", type=float, default=15.0, help="seconds per phase")
+    sp.add_argument("--node", type=int, default=None,
+                    help="NUMA node to pin to (default: no pinning, repair only)")
+    sp.add_argument("--no-apply", dest="apply", action="store_false",
+                    help="measure twice without changing anything (control run)")
+    sp.set_defaults(fn=cmd_bench)
+
+    sp = sub.add_parser("watch", help="daemon: detect + optimize configured games")
+    sp.add_argument("--config", help="path to config.toml")
+    sp.add_argument("--interval", type=float, help="override daemon.interval")
+    sp.set_defaults(fn=cmd_watch)
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return args.fn(args)
+    except OSError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
