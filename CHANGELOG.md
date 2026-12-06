@@ -6,6 +6,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-06
+
+### Added
+
+- **Web dashboard** (`corespread ui`): a stdlib-only single-page app
+  (`http.server`, no new dependencies) that shows rules, live telemetry,
+  topology, the MangoHud blacklist and the `analyze` reports — and edits
+  the rules. Per-rule toggles: enable/disable and all-cores ↔ NUMA-pin;
+  rules can be added and removed; the MangoHud `blacklist=` line is
+  editable from the UI. Every write goes through
+  backup → write → reload-validation (`tomllib` re-parse) → automatic
+  rollback, so a bad edit can never leave a broken config behind.
+- `corespread ui` options: `--host` (default `127.0.0.1`; use `0.0.0.0`
+  for a trusted LAN), `--port` (default 8931), `--config`, `--read-only`
+  (serve without any write endpoints). The dashboard has **no
+  authentication by design** — only expose it on networks you trust.
+- `packaging/corespread-ui.service`: optional user service that binds
+  `0.0.0.0:8931` and starts at login (same pattern as
+  `hermes-webui.service`).
+- `config.load_text()`: validate config text without touching the disk
+  (used by the dashboard's reload validation).
+
+### Changed
+
+- TOML editing in the dashboard is line-based (`ui.py`), not
+  re-serialisation: hand-written comments and rule ordering survive
+  every UI edit. Disabling a rule comments its block out with a
+  `# [ui-off]` marker instead of deleting it, so re-enabling restores
+  the exact original lines.
+
 ## [0.4.0] - 2026-12-06
 
 ### Added
@@ -111,7 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions CI: ruff + pytest on Python 3.11/3.12/3.13, sdist/wheel
   build job.
 
-[Unreleased]: https://github.com/luzciles/corespread/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/luzciles/corespread/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/luzciles/corespread/releases/tag/v0.5.0
 [0.4.0]: https://github.com/luzciles/corespread/releases/tag/v0.4.0
 [0.3.0]: https://github.com/luzciles/corespread/releases/tag/v0.3.0
 [0.2.0]: https://github.com/luzciles/corespread/releases/tag/v0.2.0

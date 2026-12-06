@@ -25,7 +25,8 @@ measurement to verify any of it.
 | **Watch daemon** | Re-applies rules periodically (catches late thread spawns — new threads inherit the mask of their creator) |
 | **Steam auto-discovery** | `corespread scan` reads your Steam libraries (strictly read-only), finds each game's main executable, and proposes ready-made rules — anti-cheat titles and runtimes are skipped, unmounted libraries are reported |
 | **Telemetry analysis** | `corespread analyze` reads MangoHud's invisible CSV logs of your real game sessions and classifies each game `gpu_bound` / `cpu_bound` / `mixed` — with an honest affinity recommendation per game |
-| **Zero dependencies** | Pure Python stdlib (ctypes for `sched_setaffinity`, sysfs/procfs parsing, tomllib). Python ≥ 3.11, Linux only |
+| **Web dashboard** | `corespread ui` serves a stdlib-only single-page dashboard (default `127.0.0.1:8931`): rules with enable/disable + all-cores ↔ NUMA-pin toggles, live per-core telemetry, MangoHud blacklist management, and the analyze reports — every write goes through backup → write → reload-validation → automatic rollback |
+| **Zero dependencies** | Pure Python stdlib (ctypes for `sched_setaffinity`, sysfs/procfs parsing, tomllib, `http.server`). Python ≥ 3.11, Linux only |
 
 ## What this does NOT do
 
@@ -84,7 +85,12 @@ corespread scan --write      # append proposed rules to the config (backup first
 corespread analyze           # per-game classification + affinity advice
 corespread analyze --csv ~/.local/state/mangohud/SomeGame_2026-12-06_21-00-00.csv
 
-# 9. Run as a daemon for all configured games
+# 9. Web dashboard: view rules/telemetry/analysis, toggle them in the browser
+corespread ui                     # http://127.0.0.1:8931 (localhost only)
+corespread ui --host 0.0.0.0      # trusted LAN: also reachable from other devices
+corespread ui --read-only         # serve without any write endpoints
+
+# 10. Run as a daemon for all configured games
 cp corespread.toml.example ~/.config/corespread/config.toml
 $EDITOR ~/.config/corespread/config.toml
 corespread watch
@@ -149,7 +155,7 @@ no responsibility for bans.
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest          # 130+ tests, all offline (fake sysfs/proc trees)
+.venv/bin/pytest          # 190+ tests, all offline (fake sysfs/proc trees)
 .venv/bin/ruff check src tests
 ```
 

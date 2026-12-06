@@ -70,6 +70,16 @@ def load(path: str | Path) -> Config:
         return cfg
     with p.open("rb") as fh:
         raw = tomllib.load(fh)
+    return _from_raw(raw)
+
+
+def load_text(text: str) -> Config:
+    """Parse config TOML from a string (same validation as :func:`load`)."""
+    return _from_raw(tomllib.loads(text))
+
+
+def _from_raw(raw: dict) -> Config:
+    cfg = Config()
     daemon = raw.get("daemon", {})
     if "interval" in daemon:
         cfg.watch_interval = float(daemon["interval"])

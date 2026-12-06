@@ -5,4 +5,4 @@ dependencies. See docs/HOW_IT_WORKS.md for the kernel facts this tool is
 built on, including its explicit limitations.
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

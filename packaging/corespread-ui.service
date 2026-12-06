@@ -1,0 +1,29 @@
+# corespread web dashboard — user service.
+#
+# Install:
+#   mkdir -p ~/.config/systemd/user
+#   cp packaging/corespread-ui.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now corespread-ui.service
+#
+# Notes:
+#   - Binds 0.0.0.0:8931 (reachable from the LAN).  The dashboard has NO
+#     authentication — only enable this in a trusted home network.  For a
+#     localhost-only instance run `corespread ui` manually instead.
+#   - Writes (rule toggles, policy changes) go through backup -> write ->
+#     reload-validation -> automatic rollback, same guard as `scan --write`.
+#   - Logs: journalctl --user -u corespread-ui -f
+
+[Unit]
+Description=corespread — web dashboard (rules, telemetry, analysis)
+Documentation=https://github.com/luzciles/corespread/blob/main/README.md
+After=default.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/corespread ui --host 0.0.0.0 --port 8931
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

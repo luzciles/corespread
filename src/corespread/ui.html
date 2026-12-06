@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>corespread — Dashboard</title>
+<style>
+  :root {
+    --bg: #12141a; --card: #1a1d26; --card2: #20242f; --border: #2a2e3a;
+    --fg: #e6e8ee; --muted: #9aa0b0; --accent: #5b9dff; --ok: #3fb96f;
+    --warn: #e0a23c; --err: #e05c5c; --mono: ui-monospace, "Cascadia Mono",
+      "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    padding: 14px 18px; border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; background: var(--bg); z-index: 5;
+  }
+  header h1 { font-size: 18px; margin: 0; }
+  header h1 .ver { color: var(--muted); font-weight: 400; font-size: 13px; }
+  .spacer { flex: 1; }
+  .muted { color: var(--muted); }
+  .badge {
+    display: inline-block; padding: 2px 9px; border-radius: 999px;
+    font-size: 12px; border: 1px solid var(--border); background: var(--card2);
+  }
+  .badge.ok { color: var(--ok); border-color: var(--ok); }
+  .badge.warn { color: var(--warn); border-color: var(--warn); }
+  .badge.err { color: var(--err); border-color: var(--err); }
+  .badge.accent { color: var(--accent); border-color: var(--accent); }
+  main { padding: 16px 18px 40px; display: grid; gap: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  .card h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align: left; color: var(--muted); font-weight: 500;
+    padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap;
+  }
+  td { padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr.disabled td { opacity: 0.55; }
+  tr:last-child td { border-bottom: none; }
+  code, .mono { font-family: var(--mono); font-size: 12px; }
+  .frag { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  button {
+    background: var(--card2); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 10px; font-size: 13px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.danger:hover { border-color: var(--err); color: var(--err); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  select, input[type="text"] {
+    background: var(--card2); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 13px;
+  }
+  label.chk { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; color: var(--accent); }
+  form.addform { display: grid; gap: 8px; margin-top: 10px; max-width: 640px; }
+  form.addform .row { gap: 8px 14px; }
+  form.addform input[type="text"] { width: 100%; }
+  .cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 5px; }
+  .core { display: flex; align-items: center; gap: 5px; font-family: var(--mono); font-size: 11px; }
+  .core .lbl { width: 42px; color: var(--muted); text-align: right; }
+  .core .bar { flex: 1; height: 9px; background: var(--card2); border-radius: 4px; overflow: hidden; }
+  .core .fill { height: 100%; background: var(--accent); border-radius: 4px; }
+  .core .pct { width: 34px; }
+  ul.actions { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 12px; }
+  ul.actions li { padding: 3px 0; border-bottom: 1px solid var(--border); color: var(--muted); }
+  ul.actions li b { color: var(--fg); font-weight: 500; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; background: var(--card2);
+    border: 1px solid var(--border); border-radius: 999px; padding: 2px 6px 2px 10px;
+    font-family: var(--mono); font-size: 12px;
+  }
+  .chip button { padding: 0 6px; border: none; background: none; color: var(--muted); font-size: 14px; }
+  .chip button:hover { color: var(--err); }
+  .sysgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 22px; }
+  .sysgrid .item .k { color: var(--muted); font-size: 12px; }
+  .kv { font-family: var(--mono); font-size: 12.5px; word-break: break-all; }
+  footer { padding: 0 18px 30px; color: var(--muted); font-size: 12.5px; max-width: 1100px; }
+  #toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px);
+    background: var(--card2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 9px 16px; font-size: 13px; opacity: 0; pointer-events: none;
+    transition: opacity 0.25s, transform 0.25s; max-width: 80vw; z-index: 20;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.ok { border-color: var(--ok); }
+  #toast.err { border-color: var(--err); }
+  .hidden { display: none; }
+  .pids { color: var(--ok); font-family: var(--mono); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>corespread <span class="ver" id="ver"></span></h1>
+  <span id="ro-badge" class="badge warn hidden">READ-ONLY</span>
+  <span class="spacer"></span>
+  <label class="chk muted"><input type="checkbox" id="auto" checked> Auto (5 s)</label>
+  <button id="refresh">Aktualisieren</button>
+  <span class="muted" id="updated"></span>
+</header>
+
+<main>
+  <!-- System -------------------------------------------------------- -->
+  <section class="card">
+    <h2>System</h2>
+    <div class="sysgrid" id="sysgrid"></div>
+  </section>
+
+  <!-- Regeln --------------------------------------------------------- -->
+  <section class="card">
+    <h2>Regeln <span class="muted" id="rules-count"></span></h2>
+    <div style="overflow-x:auto">
+      <table id="rules-table">
+        <thead>
+          <tr>
+            <th>#</th><th>Spiel</th><th>Exe / Muster</th><th>Modus</th>
+            <th>Repair</th><th>Physisch</th><th>Läuft</th><th>Aktiv</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="rules-body"></tbody>
+      </table>
+    </div>
+    <details id="add-rule">
+      <summary>+ Regel anlegen</summary>
+      <form class="addform" id="add-form">
+        <div class="row">
+          <input type="text" id="add-name" placeholder="Name (nur Kommentar)">
+        </div>
+        <div class="row">
+          <input type="text" id="add-exe" placeholder="exe_contains (kommagetrennt, z. B. mygame-win64-shipping)">
+        </div>
+        <div class="row">
+          <input type="text" id="add-patterns" placeholder="patterns (kommagetrennt, z. B. mygame*)">
+        </div>
+        <div class="row">
+          <label>Modus <select id="add-mode"></select></label>
+          <label class="chk"><input type="checkbox" id="add-repair" checked> Repair</label>
+        </div>
+        <div class="row">
+          <button type="submit">Regel anlegen</button>
+          <span class="muted">Mindestens ein exe_contains- oder patterns-Eintrag nötig.</span>
+        </div>
+      </form>
+    </details>
+  </section>
+
+  <!-- Telemetrie ------------------------------------------------------ -->
+  <section class="card">
+    <h2>Telemetrie <span class="muted">(Watch-Daemon)</span></h2>
+    <div id="tele-meta" class="muted" style="margin-bottom:8px"></div>
+    <div class="cores" id="cores"></div>
+    <div id="node-avg" class="row" style="margin-top:10px"></div>
+    <h3>Letzte Aktionen</h3>
+    <ul class="actions" id="actions"><li class="muted">—</li></ul>
+  </section>
+
+  <!-- MangoHud -------------------------------------------------------- -->
+  <section class="card">
+    <h2>MangoHud — gemessene Prozesse</h2>
+    <p class="muted" style="margin-top:0">
+      Prozesse auf der Blacklist werden von MangoHud <b>nicht</b> gemessen
+      (kein CSV-Log). Änderungen gelten ab dem nächsten Spielstart.
+    </p>
+    <div class="chips" id="chips"></div>
+    <form class="row" id="bl-form">
+      <input type="text" id="bl-input" placeholder="Prozessname, z. B. llama-server">
+      <button type="submit">Hinzufügen</button>
+      <span class="muted kv" id="bl-path"></span>
+    </form>
+  </section>
+
+  <!-- Analyse --------------------------------------------------------- -->
+  <section class="card">
+    <h2>Analyse <span class="muted">(MangoHud-CSVs, wie <code>corespread analyze</code>)</span></h2>
+    <button id="analyze-btn">Auswertung laden</button>
+    <span class="muted" id="analyze-meta"></span>
+    <div style="overflow-x:auto" id="analyze-out"></div>
+  </section>
+</main>
+
+<footer>
+  Regel-Änderungen greifen beim nächsten Start von <code>corespread watch</code>.
+  Jede Schreibung sichert ein Backup (<code>.bak-corespread-ui</code>) und wird per
+  Reload-Validierung geprüft; bei Fehlern wird automatisch zurückgerollt.
+</footer>
+
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
+  (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let STATE = null;
+let timer = null;
+
+function toast(msg, kind) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = "show " + (kind || "");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => { t.className = ""; }, 3500);
+}
+
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  let data = null;
+  try { data = await r.json(); } catch (e) { /* no body */ }
+  if (!r.ok) throw new Error((data && data.error) || ("HTTP " + r.status));
+  return data;
+}
+
+function postJSON(url, obj) {
+  return api(url, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(obj),
+  });
+}
+
+function modeOptions(current) {
+  const topo = STATE && STATE.system.topology;
+  const nodes = topo && topo.numa_nodes ? Object.keys(topo.numa_nodes) : [];
+  let html = '<option value="none"' + (current === null ? " selected" : "") +
+    '>Alle Kerne (kein Pin)</option>';
+  html += '<option value="auto"' + (current === -1 ? " selected" : "") +
+    '>Pin: Auto (GPU-Node)</option>';
+  for (const n of nodes) {
+    html += '<option value="node:' + esc(n) + '"' +
+      (current === Number(n) ? " selected" : "") + ">Pin: Node " + esc(n) + "</option>";
+  }
+  return html;
+}
+
+function renderSystem() {
+  const s = STATE.system;
+  const topo = s.topology || {};
+  const tele = s.telemetry || {};
+  const svc = s.daemon_service || "unknown";
+  const svcCls = svc === "active" ? "ok" : (svc === "failed" ? "err" : "warn");
+  let gpus = (topo.gpus || []).map((g) => {
+    const prim = topo.primary_gpu && topo.primary_gpu.bdf === g.bdf ? " ★" : "";
+    return esc(g.bdf) + " (" + esc(g.name) + ", Node " + esc(g.numa) + ")" + prim;
+  }).join("<br>");
+  const nodes = topo.numa_nodes
+    ? Object.entries(topo.numa_nodes).map(([n, c]) => "Node " + n + ": " + c + " CPUs").join(" · ")
+    : "—";
+  $("#sysgrid").innerHTML =
+    item("Watch-Dienst", '<span class="badge ' + svcCls + '">' + esc(svc) + "</span>") +
+    item("CPUs / NUMA", esc(topo.online_cpus ?? "?") + " logisch · " + esc(nodes)) +
+    item("GPUs (★ = primär)", gpus || "—") +
+    item("Config", '<span class="kv">' + esc(STATE.config.path) + "</span><br>" +
+      "interval " + esc(STATE.config.watch_interval) + " s" +
+      (STATE.config.exists ? "" : ' <span class="badge warn">fehlt</span>') +
+      (STATE.config.error ? '<br><span class="badge err">' + esc(STATE.config.error) + "</span>" : "")) +
+    item("Telemetrie-Datei", '<span class="kv">' + esc(tele.file || "—") + "</span><br>" +
+      (tele.exists ? "letzter Sample: " + esc(tele.last_ts || "?") : "noch keine Datei"));
+  function item(k, v) {
+    return '<div class="item"><div class="k">' + esc(k) + "</div><div>" + v + "</div></div>";
+  }
+}
+
+function renderRules() {
+  const ro = STATE.read_only;
+  const rows = STATE.rules.map((r) => {
+    const frags = []
+      .concat(r.exe_contains || []).map((x) => "exe:" + x)
+      .concat(r.patterns || []).map((x) => "pat:" + x)
+      .join(" · ");
+    const pids = (r.running_pids || []).length
+      ? '<span class="pids">läuft: ' + r.running_pids.join(", ") + "</span>"
+      : '<span class="muted">—</span>';
+    const dis = r.enabled ? "" : " disabled";
+    const nodeVal = r.numa_node === null || r.numa_node === undefined ? "none"
+      : (r.numa_node === -1 ? "auto" : "node:" + r.numa_node);
+    return "<tr" + (r.enabled ? "" : ' class="disabled"') + ">" +
+      "<td>" + r.index + "</td>" +
+      "<td><b>" + esc(r.name) + "</b>" + (r.enabled ? "" :
+        ' <span class="badge warn">deaktiviert</span>') + "</td>" +
+      '<td class="frag">' + esc(frags || "—") + "</td>" +
+      "<td><select data-act='mode' data-index='" + r.index + "'" + dis + ">" +
+        modeOptions(nodeVal === "none" ? null : (nodeVal === "auto" ? -1 : Number(nodeVal.slice(5)))) +
+        "</select></td>" +
+      "<td><input type='checkbox' data-act='repair' data-index='" + r.index + "' " +
+        (r.repair_affinity ? "checked" : "") + dis + "></td>" +
+      "<td><input type='checkbox' data-act='physical' data-index='" + r.index + "' " +
+        (r.numa_physical_only ? "checked" : "") + dis + "></td>" +
+      "<td>" + pids + "</td>" +
+      "<td><button data-act='toggle' data-index='" + r.index + "'" + (ro ? " disabled" : "") + ">" +
+        (r.enabled ? "Deaktivieren" : "Aktivieren") + "</button></td>" +
+      "<td><button class='danger' data-act='delete' data-index='" + r.index + "'" +
+        (ro ? " disabled" : "") + ">Löschen</button></td></tr>";
+  }).join("");
+  $("#rules-body").innerHTML = rows ||
+    '<tr><td colspan="9" class="muted">Keine Regeln — lege oben eine an.</td></tr>';
+  $("#rules-count").textContent =
+    "(" + STATE.rules.filter((r) => r.enabled).length + " aktiv, " +
+    STATE.rules.filter((r) => !r.enabled).length + " deaktiviert)";
+  $("#add-mode").innerHTML = modeOptions(null);
+}
+
+function renderTelemetry() {
+  const tele = STATE.system.telemetry || {};
+  $("#tele-meta").textContent = tele.exists
+    ? "Datei: " + (tele.file || "") + " · letzter Sample: " + (tele.last_ts || "?")
+    : "Noch keine Telemetrie-Datei — läuft der Watch-Daemon?";
+  const busy = tele.per_core_busy_pct || {};
+  const keys = Object.keys(busy).sort((a, b) => Number(a.replace(/\D/g, "")) - Number(b.replace(/\D/g, "")));
+  $("#cores").innerHTML = keys.length
+    ? keys.map((k) => {
+        const v = Number(busy[k]) || 0;
+        const color = v >= 85 ? "var(--err)" : (v >= 60 ? "var(--warn)" : "var(--accent)");
+        return '<div class="core"><span class="lbl">' + esc(k) + '</span>' +
+          '<span class="bar"><span class="fill" style="width:' + Math.min(100, v) +
+          "%;background:" + color + '"></span></span>' +
+          '<span class="pct">' + v.toFixed(0) + "%</span></div>";
+      }).join("")
+    : '<span class="muted">Keine Daten.</span>';
+  // Node averages from the topology CPU membership.
+  const nodeCpus = (STATE.system.topology || {}).node_cpus || {};
+  const parts = [];
+  for (const [node, cpus] of Object.entries(nodeCpus)) {
+    const vals = cpus.map((c) => busy["cpu" + c]).filter((v) => v !== undefined);
+    if (vals.length) {
+      const avg = vals.reduce((a, b) => a + Number(b), 0) / vals.length;
+      parts.push('<span class="badge">Node ' + esc(node) + " Ø " + avg.toFixed(0) + "%</span>");
+    }
+  }
+  $("#node-avg").innerHTML = parts.join("");
+  const acts = tele.recent_actions || [];
+  $("#actions").innerHTML = acts.length
+    ? acts.map((a) => "<li><b>" + esc(a.ts || "?") + "</b> pid " + esc(a.pid) + " " +
+        esc(a.comm || "") + " → " + esc((a.actions || []).join("; ")) + "</li>").join("")
+    : '<li class="muted">—</li>';
+}
+
+function renderMangoHud() {
+  const mh = STATE.mangohud || {};
+  $("#bl-path").textContent = mh.conf_exists ? mh.conf_path : "Config fehlt: " + (mh.conf_path || "");
+  $("#chips").innerHTML = (mh.blacklist || []).map((e, i) =>
+    '<span class="chip">' + esc(e) +
+    (STATE.read_only ? "" : "<button data-bl-idx='" + i + "' title='entfernen'>×</button>") +
+    "</span>").join("") || '<span class="muted">Blacklist leer — alles wird gemessen.</span>';
+}
+
+function renderAll() {
+  $("#ver").textContent = "v" + STATE.version;
+  $("#ro-badge").className = "badge warn" + (STATE.read_only ? "" : " hidden");
+  $("#updated").textContent = STATE.generated_at || "";
+  renderSystem();
+  renderRules();
+  renderTelemetry();
+  renderMangoHud();
+}
+
+async function loadState() {
+  try {
+    STATE = await api("/api/state");
+    renderAll();
+  } catch (e) {
+    toast("Laden fehlgeschlagen: " + e.message, "err");
+  }
+}
+
+async function applyChange(payload, what) {
+  try {
+    const res = await postJSON("/api/rules", payload);
+    if (res.changed) {
+      toast(what + " gespeichert" + (res.backup ? " (Backup: " + res.backup.split("/").pop() + ")" : ""), "ok");
+    } else {
+      toast(what + ": keine Änderung", "");
+    }
+    await loadState();
+  } catch (e) {
+    toast("Fehler: " + e.message, "err");
+    await loadState();
+  }
+}
+
+// --- events ------------------------------------------------------------
+
+$("#refresh").addEventListener("click", loadState);
+$("#auto").addEventListener("change", (ev) => {
+  clearInterval(timer);
+  if (ev.target.checked) timer = setInterval(loadState, 5000);
+});
+
+$("#rules-body").addEventListener("change", async (ev) => {
+  const el = ev.target;
+  const act = el.dataset && el.dataset.act;
+  const idx = Number(el.dataset.index);
+  if (!act || Number.isNaN(idx)) return;
+  if (act === "mode") {
+    const v = el.value;
+    const node = v === "none" ? null : (v === "auto" ? -1 : Number(v.slice(5)));
+    await applyChange({action: "set_policy", index: idx, numa_node: node}, "Modus");
+  } else if (act === "repair") {
+    await applyChange({action: "set_policy", index: idx, repair_affinity: el.checked}, "Repair");
+  } else if (act === "physical") {
+    await applyChange({action: "set_policy", index: idx, numa_physical_only: el.checked}, "Physisch");
+  }
+});
+
+$("#rules-body").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button");
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const idx = Number(btn.dataset.index);
+  if (act === "toggle") {
+    const r = STATE.rules.find((x) => x.index === idx);
+    await applyChange({action: "set_enabled", index: idx, enabled: !r.enabled},
+      r.enabled ? "Deaktivierung" : "Aktivierung");
+  } else if (act === "delete") {
+    const r = STATE.rules.find((x) => x.index === idx);
+    if (!confirm('Regel "' + r.name + '" (Index ' + idx + ") wirklich löschen?\n" +
+      "Inkl. Kommentarzeilen — Backup wird angelegt.")) return;
+    await applyChange({action: "delete", index: idx}, "Löschen");
+  }
+});
+
+$("#add-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const exe = $("#add-exe").value.trim();
+  const pat = $("#add-patterns").value.trim();
+  if (!exe && !pat) { toast("Mindestens ein exe_contains- oder patterns-Eintrag nötig.", "err"); return; }
+  const v = $("#add-mode").value;
+  const node = v === "none" ? null : (v === "auto" ? -1 : Number(v.slice(5)));
+  await applyChange({
+    action: "add",
+    name: $("#add-name").value.trim(),
+    exe_contains: exe ? exe.split(",").map((s) => s.trim()).filter(Boolean) : [],
+    patterns: pat ? pat.split(",").map((s) => s.trim()).filter(Boolean) : [],
+    repair_affinity: $("#add-repair").checked,
+    numa_node: node,
+  }, "Neue Regel");
+  $("#add-exe").value = ""; $("#add-patterns").value = ""; $("#add-name").value = "";
+  $("#add-rule").open = false;
+});
+
+$("#bl-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const val = $("#bl-input").value.trim();
+  if (!val) return;
+  const list = (STATE.mangohud.blacklist || []).concat([val]);
+  try {
+    await postJSON("/api/mangohud/blacklist", {entries: list});
+    toast("Blacklist gespeichert", "ok");
+    $("#bl-input").value = "";
+    await loadState();
+  } catch (e) {
+    toast("Fehler: " + e.message, "err");
+  }
+});
+
+$("#chips").addEventListener("click", async (ev) => {
+  const btn = ev.target.closest("button[data-bl-idx]");
+  if (!btn) return;
+  const list = (STATE.mangohud.blacklist || [])
+    .filter((_, i) => i !== Number(btn.dataset.blIdx));
+  try {
+    await postJSON("/api/mangohud/blacklist", {entries: list});
+    toast("Blacklist gespeichert", "ok");
+    await loadState();
+  } catch (e) {
+    toast("Fehler: " + e.message, "err");
+  }
+});
+
+const CLASS_LABEL = {
+  "gpu-bound": ["GPU-limitiert", "err"],
+  "cpu-bound": ["CPU-limitiert", "warn"],
+  mixed: ["gemischt", "accent"],
+  "insufficient-data": ["zu wenige Daten", ""],
+};
+
+$("#analyze-btn").addEventListener("click", async () => {
+  $("#analyze-meta").textContent = " wird geladen …";
+  try {
+    const res = await api("/api/analyze");
+    const games = res.games || [];
+    $("#analyze-meta").textContent =
+      res.exists ? res.analyzed + " von " + res.csv_total + " CSVs ausgewertet (" + res.log_dir + ")"
+        : "Log-Ordner fehlt: " + res.log_dir;
+    $("#analyze-out").innerHTML = games.length
+      ? "<table><thead><tr><th>Spiel</th><th>Klasse</th><th>Sessions</th><th>Samples</th>" +
+        "<th>FPS Ø</th><th>FPS min</th><th>Frame Ø ms</th><th>p99 ms</th>" +
+        "<th>CPU Ø/max %</th><th>GPU Ø/max %</th><th>Empfehlung</th></tr></thead><tbody>" +
+        games.map((g) => {
+          const cls = CLASS_LABEL[g.classification] || [g.classification, ""];
+          return "<tr><td><b>" + esc(g.process) + "</b></td>" +
+            '<td><span class="badge ' + cls[1] + '">' + esc(cls[0]) + "</span></td>" +
+            "<td>" + g.sessions + "</td><td>" + g.samples + "</td>" +
+            "<td>" + (g.fps_avg ?? "—") + "</td><td>" + (g.fps_min ?? "—") + "</td>" +
+            "<td>" + (g.frametime_avg_ms ?? "—") + "</td><td>" + (g.frametime_p99_ms ?? "—") + "</td>" +
+            "<td>" + (g.cpu_load_avg ?? "—") + " / " + (g.cpu_load_max ?? "—") + "</td>" +
+            "<td>" + (g.gpu_load_avg ?? "—") + " / " + (g.gpu_load_max ?? "—") + "</td>" +
+            '<td class="muted">' + esc(g.recommendation || "") + "</td></tr>";
+        }).join("") + "</tbody></table>"
+      : '<p class="muted">Keine auswertbaren Sessions gefunden.</p>';
+  } catch (e) {
+    $("#analyze-meta").textContent = "";
+    toast("Analyse fehlgeschlagen: " + e.message, "err");
+  }
+});
+
+// --- boot ------------------------------------------------------------------
+timer = setInterval(loadState, 5000);
+loadState();
+</script>
+</body>
+</html>

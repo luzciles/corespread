@@ -9,6 +9,7 @@ Subcommands:
     watch     daemon: detect configured games, optimize, log telemetry
     scan      discover installed Steam games and propose config rules
     analyze   classify MangoHud CSV logs: CPU- vs GPU-bound per game
+    ui        web dashboard: rules, telemetry, analysis (guarded writes)
 """
 
 from __future__ import annotations
@@ -19,7 +20,18 @@ import sys
 import time
 from pathlib import Path
 
-from . import __version__, affinity, analyze, config, detector, policy, steam, telemetry, topology
+from . import (
+    __version__,
+    affinity,
+    analyze,
+    config,
+    detector,
+    policy,
+    steam,
+    telemetry,
+    topology,
+    ui,
+)
 
 # ---------------------------------------------------------------- helpers
 
@@ -393,6 +405,18 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ui(args: argparse.Namespace) -> int:
+    config_path = (
+        Path(args.config).expanduser() if args.config else config.default_config_path()
+    )
+    return ui.serve(
+        config_path,
+        host=args.host,
+        port=args.port,
+        write_enabled=not args.read_only,
+    )
+
+
 # ----------------------------------------------------------------- main
 
 def build_parser() -> argparse.ArgumentParser:
@@ -455,6 +479,17 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--csv", help="analyze a single CSV file instead of a directory")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
     sp.set_defaults(fn=cmd_analyze)
+
+    sp = sub.add_parser("ui", help="web dashboard: rules, telemetry, analysis")
+    sp.add_argument("--host", default="127.0.0.1",
+                    help="bind address (default 127.0.0.1; use 0.0.0.0 for LAN)")
+    sp.add_argument("--port", type=int, default=ui.UI_PORT_DEFAULT,
+                    help=f"port (default {ui.UI_PORT_DEFAULT})")
+    sp.add_argument("--config",
+                    help="config.toml to read/write (default: ~/.config/corespread/config.toml)")
+    sp.add_argument("--read-only", action="store_true",
+                    help="serve without any write endpoints")
+    sp.set_defaults(fn=cmd_ui)
     return p
 
 

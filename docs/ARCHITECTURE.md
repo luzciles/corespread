@@ -94,6 +94,30 @@ documented as heuristics; fewer than 10 samples classify as
 repair-only (`repair_affinity = true`, no `numa_node`) — analyze advises,
 it never changes anything itself.
 
+### 9. The dashboard edits TOML as text, never re-serialises it
+
+`corespread ui` (decision: build it, stdlib-only like the rest of the
+project) needed to let users toggle rules and edit the MangoHud
+`blacklist=` line without destroying the file. Re-serialising the parsed
+`Config` dataclass would silently drop every comment — and the real
+`config.toml` is heavily commented (rule rationale, scan headers, a
+commented-out example block). So `ui.py` edits the file **line by line**:
+
+- Rules are located by re-parsing `[[games]]` headers with `tomllib`,
+  then mapping the header index back to the exact line range.
+- Disabling a rule comments its whole block out with a `# [ui-off] `
+  prefix; re-enabling strips exactly that prefix. The marker also keeps
+  the commented-out example block in a stock config from being mistaken
+  for a rule.
+- Every write goes backup → write → `tomllib` reload validation →
+  automatic rollback on failure — the same guard `scan --write` uses,
+  now with the validation step made reusable via `config.load_text()`.
+- Security model: no authentication (a local stdlib server cannot do it
+  honestly), so the bind address is the guard: default `127.0.0.1`,
+  `0.0.0.0` only when the user explicitly opts in, `--read-only` to
+  remove all write endpoints. The write scope is limited to the corespread
+  config and the MangoHud `blacklist=` line.
+
 ## Data flow (watch mode)
 
 ```
