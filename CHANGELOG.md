@@ -6,6 +6,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Dashboard layout on narrow viewports: the rules table no longer
+  stretches every card to its min-content width (1170 px on a 390 px
+  phone); the table now scrolls inside its own wrapper. Fix:
+  `grid-template-columns: minmax(0, 1fr)` on `main` + `min-width: 0`
+  on `.card`.
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

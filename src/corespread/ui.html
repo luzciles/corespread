@@ -33,10 +33,14 @@
   .badge.warn { color: var(--warn); border-color: var(--warn); }
   .badge.err { color: var(--err); border-color: var(--err); }
   .badge.accent { color: var(--accent); border-color: var(--accent); }
-  main { padding: 16px 18px 40px; display: grid; gap: 16px; }
+  /* minmax(0,1fr) + min-width:0: without them the wide rules table
+     stretches every grid item to its min-content width (no shrinking
+     on narrow/mobile viewports); the table then scrolls inside its
+     own overflow-x:auto wrapper instead of the whole page. */
+  main { padding: 16px 18px 40px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .card {
     background: var(--card); border: 1px solid var(--border);
-    border-radius: 10px; padding: 14px 16px;
+    border-radius: 10px; padding: 14px 16px; min-width: 0;
   }
   .card h2 { font-size: 15px; margin: 0 0 10px; }
   .card h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); }
