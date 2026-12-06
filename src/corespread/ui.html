@@ -104,6 +104,9 @@
   #toast.err { border-color: var(--err); }
   .hidden { display: none; }
   .pids { color: var(--ok); font-family: var(--mono); font-size: 12px; }
+  /* Per-rule analysis: expandable row under each rule + small toggle. */
+  tr.detail-row > td { background: var(--card2); padding: 8px 12px; }
+  button.expand { padding: 1px 7px; font-size: 12px; line-height: 1.4; }
 </style>
 </head>
 <body>
@@ -126,6 +129,10 @@
   <!-- Regeln --------------------------------------------------------- -->
   <section class="card">
     <h2>Regeln <span class="muted" id="rules-count"></span></h2>
+    <div class="row" style="margin-bottom:10px">
+      <button id="analyze-btn">Auswertung laden</button>
+      <span class="muted" id="analyze-meta"></span>
+    </div>
     <div style="overflow-x:auto">
       <table id="rules-table">
         <thead>
@@ -137,6 +144,10 @@
         <tbody id="rules-body"></tbody>
       </table>
     </div>
+    <details id="others-detail" class="hidden">
+      <summary id="others-summary">Weitere erkannte Prozesse ohne Regel</summary>
+      <div style="overflow-x:auto" id="others-out"></div>
+    </details>
     <details id="add-rule">
       <summary>+ Regel anlegen</summary>
       <form class="addform" id="add-form">
@@ -185,14 +196,6 @@
       <span class="muted kv" id="bl-path"></span>
     </form>
   </section>
-
-  <!-- Analyse --------------------------------------------------------- -->
-  <section class="card">
-    <h2>Analyse <span class="muted">(MangoHud-CSVs, wie <code>corespread analyze</code>)</span></h2>
-    <button id="analyze-btn">Auswertung laden</button>
-    <span class="muted" id="analyze-meta"></span>
-    <div style="overflow-x:auto" id="analyze-out"></div>
-  </section>
 </main>
 
 <footer>
@@ -209,6 +212,8 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
   (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let STATE = null;
+let ANALYSIS = null;          // letzte /api/analyze-Antwort (null = nicht geladen)
+const openRules = new Set();  // Regel-Indizes mit aufgeklappter Analyse-Zeile
 let timer = null;
 
 function toast(msg, kind) {
@@ -290,9 +295,12 @@ function renderRules() {
     const dis = r.enabled ? "" : " disabled";
     const nodeVal = r.numa_node === null || r.numa_node === undefined ? "none"
       : (r.numa_node === -1 ? "auto" : "node:" + r.numa_node);
+    const open = openRules.has(r.index);
     return "<tr" + (r.enabled ? "" : ' class="disabled"') + ">" +
       "<td>" + r.index + "</td>" +
-      "<td><b>" + esc(r.name) + "</b>" + (r.enabled ? "" :
+      "<td><button class='expand' data-act='expand' data-index='" + r.index +
+        "' title='Analyse ein-/ausklappen'>" + (open ? "▾" : "▸") + "</button> " +
+        "<b>" + esc(r.name) + "</b>" + (r.enabled ? "" :
         ' <span class="badge warn">deaktiviert</span>') + "</td>" +
       '<td class="frag">' + esc(frags || "—") + "</td>" +
       "<td><select data-act='mode' data-index='" + r.index + "'" + dis + ">" +
@@ -306,7 +314,9 @@ function renderRules() {
       "<td><button data-act='toggle' data-index='" + r.index + "'" + (ro ? " disabled" : "") + ">" +
         (r.enabled ? "Deaktivieren" : "Aktivieren") + "</button></td>" +
       "<td><button class='danger' data-act='delete' data-index='" + r.index + "'" +
-        (ro ? " disabled" : "") + ">Löschen</button></td></tr>";
+        (ro ? " disabled" : "") + ">Löschen</button></td></tr>" +
+      "<tr class='detail-row" + (open ? "" : " hidden") + "' data-detail='" + r.index +
+        "'><td colspan='9'>" + ruleDetailHtml(r.index) + "</td></tr>";
   }).join("");
   $("#rules-body").innerHTML = rows ||
     '<tr><td colspan="9" class="muted">Keine Regeln — lege oben eine an.</td></tr>';
@@ -368,6 +378,7 @@ function renderAll() {
   renderRules();
   renderTelemetry();
   renderMangoHud();
+  renderOthers();
 }
 
 async function loadState() {
@@ -423,7 +434,14 @@ $("#rules-body").addEventListener("click", async (ev) => {
   if (!btn) return;
   const act = btn.dataset.act;
   const idx = Number(btn.dataset.index);
-  if (act === "toggle") {
+  if (act === "expand") {
+    const row = document.querySelector("#rules-body tr[data-detail='" + idx + "']");
+    if (!row) return;
+    const wasHidden = row.classList.contains("hidden");
+    row.classList.toggle("hidden");
+    btn.textContent = wasHidden ? "▾" : "▸";
+    if (wasHidden) openRules.add(idx); else openRules.delete(idx);
+  } else if (act === "toggle") {
     const r = STATE.rules.find((x) => x.index === idx);
     await applyChange({action: "set_enabled", index: idx, enabled: !r.enabled},
       r.enabled ? "Deaktivierung" : "Aktivierung");
@@ -490,30 +508,64 @@ const CLASS_LABEL = {
   "insufficient-data": ["zu wenige Daten", ""],
 };
 
+function analysisTable(games) {
+  return '<div style="overflow-x:auto"><table><thead><tr><th>Spiel</th><th>Klasse</th>' +
+    "<th>Sessions</th><th>Samples</th>" +
+    "<th>FPS Ø</th><th>FPS min</th><th>Frame Ø ms</th><th>p99 ms</th>" +
+    "<th>CPU Ø/max %</th><th>GPU Ø/max %</th><th>Empfehlung</th></tr></thead><tbody>" +
+    games.map((g) => {
+      const cls = CLASS_LABEL[g.classification] || [g.classification, ""];
+      return "<tr><td><b>" + esc(g.process) + "</b></td>" +
+        '<td><span class="badge ' + cls[1] + '">' + esc(cls[0]) + "</span></td>" +
+        "<td>" + g.sessions + "</td><td>" + g.samples + "</td>" +
+        "<td>" + (g.fps_avg ?? "—") + "</td><td>" + (g.fps_min ?? "—") + "</td>" +
+        "<td>" + (g.frametime_avg_ms ?? "—") + "</td><td>" + (g.frametime_p99_ms ?? "—") + "</td>" +
+        "<td>" + (g.cpu_load_avg ?? "—") + " / " + (g.cpu_load_max ?? "—") + "</td>" +
+        "<td>" + (g.gpu_load_avg ?? "—") + " / " + (g.gpu_load_max ?? "—") + "</td>" +
+        '<td class="muted">' + esc(g.recommendation || "") + "</td></tr>";
+    }).join("") + "</tbody></table></div>";
+}
+
+function ruleDetailHtml(idx) {
+  if (!ANALYSIS) {
+    return '<p class="muted" style="margin:4px 0">Noch keine Auswertung — oben ' +
+      "„Auswertung laden“ klicken.</p>";
+  }
+  if (!ANALYSIS.exists) {
+    return '<p class="muted" style="margin:4px 0">MangoHud-Log-Ordner fehlt: ' +
+      esc(ANALYSIS.log_dir) + "</p>";
+  }
+  const matches = (ANALYSIS.rule_matches || {})[String(idx)] || [];
+  return matches.length
+    ? analysisTable(matches)
+    : '<p class="muted" style="margin:4px 0">Keine MangoHud-Daten für dieses Spiel.</p>';
+}
+
+function renderOthers() {
+  const det = $("#others-detail");
+  if (!ANALYSIS || !ANALYSIS.exists) { det.classList.add("hidden"); return; }
+  const matched = new Set();
+  for (const games of Object.values(ANALYSIS.rule_matches || {})) {
+    for (const g of games) matched.add(g.process);
+  }
+  const others = (ANALYSIS.games || []).filter((g) => !matched.has(g.process));
+  if (!others.length) { det.classList.add("hidden"); return; }
+  det.classList.remove("hidden");
+  $("#others-summary").textContent =
+    "Weitere erkannte Prozesse ohne Regel (" + others.length + ")";
+  $("#others-out").innerHTML = analysisTable(others);
+}
+
 $("#analyze-btn").addEventListener("click", async () => {
   $("#analyze-meta").textContent = " wird geladen …";
   try {
     const res = await api("/api/analyze");
-    const games = res.games || [];
+    ANALYSIS = res;
     $("#analyze-meta").textContent =
       res.exists ? res.analyzed + " von " + res.csv_total + " CSVs ausgewertet (" + res.log_dir + ")"
         : "Log-Ordner fehlt: " + res.log_dir;
-    $("#analyze-out").innerHTML = games.length
-      ? "<table><thead><tr><th>Spiel</th><th>Klasse</th><th>Sessions</th><th>Samples</th>" +
-        "<th>FPS Ø</th><th>FPS min</th><th>Frame Ø ms</th><th>p99 ms</th>" +
-        "<th>CPU Ø/max %</th><th>GPU Ø/max %</th><th>Empfehlung</th></tr></thead><tbody>" +
-        games.map((g) => {
-          const cls = CLASS_LABEL[g.classification] || [g.classification, ""];
-          return "<tr><td><b>" + esc(g.process) + "</b></td>" +
-            '<td><span class="badge ' + cls[1] + '">' + esc(cls[0]) + "</span></td>" +
-            "<td>" + g.sessions + "</td><td>" + g.samples + "</td>" +
-            "<td>" + (g.fps_avg ?? "—") + "</td><td>" + (g.fps_min ?? "—") + "</td>" +
-            "<td>" + (g.frametime_avg_ms ?? "—") + "</td><td>" + (g.frametime_p99_ms ?? "—") + "</td>" +
-            "<td>" + (g.cpu_load_avg ?? "—") + " / " + (g.cpu_load_max ?? "—") + "</td>" +
-            "<td>" + (g.gpu_load_avg ?? "—") + " / " + (g.gpu_load_max ?? "—") + "</td>" +
-            '<td class="muted">' + esc(g.recommendation || "") + "</td></tr>";
-        }).join("") + "</tbody></table>"
-      : '<p class="muted">Keine auswertbaren Sessions gefunden.</p>';
+    renderRules();
+    renderOthers();
   } catch (e) {
     $("#analyze-meta").textContent = "";
     toast("Analyse fehlgeschlagen: " + e.message, "err");

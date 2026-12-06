@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Dashboard: the MangoHud analysis now renders inside the rules — every
+  rule row expands (▸ next to the game name) into the measured stats of
+  its games (class, sessions, samples, FPS, frametime, CPU/GPU load,
+  recommendation). Games without a matching rule are collected in a
+  collapsible "Weitere erkannte Prozesse ohne Regel" section; the
+  separate analysis table was removed. `GET /api/analyze` gained
+  `rule_matches` (rule index → games of that rule).
+
 ### Fixed
 
 - Dashboard layout on narrow viewports: the rules table no longer

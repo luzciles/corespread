@@ -470,6 +470,29 @@ class TestAnalyzeReport:
         assert res["exists"] is False
         assert res["games"] == []
 
+    def test_rule_matches_process(self):
+        rule = {"patterns": ["mygame*"], "exe_contains": ["VoyageSteam"]}
+        assert ui.rule_matches_process(rule, "MyGame-Win64-Shipping") is True
+        assert ui.rule_matches_process(rule, "voyagesteam-win64-shipping") is True
+        assert ui.rule_matches_process(rule, "CrashReportClient") is False
+
+    def test_analyze_report_with_rules(self, ui_env):
+        _cfg, _mh, logs, _tele = ui_env
+        _fake_mangohud_csv(logs / "mygame_2026-12-06_11-00-00.csv", process="mygame")
+        rules = [
+            {"index": 0, "patterns": ["mygame*"], "exe_contains": []},
+            {"index": 1, "patterns": ["secondgame*"], "exe_contains": []},
+        ]
+        res = ui.analyze_report(logs, rules=rules)
+        assert len(res["games"]) == 2  # fakegame + mygame
+        assert list(res["rule_matches"]) == ["0"]  # only rule 0 matches
+        assert res["rule_matches"]["0"][0]["process"] == "mygame"
+
+    def test_analyze_report_without_rules_has_no_matches(self, ui_env):
+        _cfg, _mh, logs, _tele = ui_env
+        res = ui.analyze_report(logs)
+        assert "rule_matches" not in res
+
 
 # ------------------------------------------------------------------ HTTP API
 

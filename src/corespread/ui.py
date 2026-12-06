@@ -19,6 +19,7 @@ and the MangoHud ``blacklist=`` line — nothing else on the system.
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import shutil
@@ -672,8 +673,33 @@ def build_state(
     }
 
 
-def analyze_report(mangohud_log_dir: Path | None = None, limit: int = 40) -> dict:
-    """Run the ``analyze`` pipeline over the newest CSVs (capped by ``limit``)."""
+def rule_matches_process(rule: dict, process: str) -> bool:
+    """Does an analysis game (process name) belong to this rule?
+
+    Mirrors :func:`detector.matches`, but CSV data only carries the process
+    name (no ``/proc/<pid>/exe`` path): ``patterns`` are fnmatched against
+    the name, ``exe_contains`` fragments are substring-matched — both
+    case-insensitive.
+    """
+    proc = process.lower()
+    for pat in rule.get("patterns") or []:
+        if fnmatch.fnmatch(proc, pat.lower()):
+            return True
+    return any(frag.lower() in proc for frag in rule.get("exe_contains") or [])
+
+
+def analyze_report(
+    mangohud_log_dir: Path | None = None,
+    limit: int = 40,
+    rules: Sequence[dict] | None = None,
+) -> dict:
+    """Run the ``analyze`` pipeline over the newest CSVs (capped by ``limit``).
+
+    With ``rules`` (``_rules_view``-style dicts), the response additionally
+    carries ``rule_matches``: rule index (as string) → the games that belong
+    to that rule.  The dashboard renders the analysis inside the rules
+    instead of a separate table.
+    """
     log_dir = Path(mangohud_log_dir) if mangohud_log_dir else analyze.DEFAULT_LOG_DIR
     out = {
         "log_dir": str(log_dir),
@@ -710,6 +736,13 @@ def analyze_report(mangohud_log_dir: Path | None = None, limit: int = 40) -> dic
     out["analyzed"] = len(recent)
     reports = analyze.analyze_sessions(sessions)
     out["games"] = analyze.reports_to_json(reports)["games"]
+    if rules:
+        matches: dict[str, list[dict]] = {}
+        for rule in rules:
+            hit = [g for g in out["games"] if rule_matches_process(rule, g["process"])]
+            if hit:
+                matches[str(rule.get("index"))] = hit
+        out["rule_matches"] = matches
     return out
 
 
@@ -762,6 +795,18 @@ class _Handler(BaseHTTPRequestHandler):
     def _html(self, code: int, text: str) -> None:
         self._send(code, text.encode("utf-8"), "text/html; charset=utf-8")
 
+    def _analyze_with_rules(self) -> dict:
+        """Analyze report incl. per-rule matches (rules empty on config error)."""
+        rules: Sequence[dict] | None = None
+        try:
+            text = self._ctx.config_path.read_text(encoding="utf-8")
+            cfg = config.load(self._ctx.config_path)
+            lines = text.splitlines()
+            rules = _rules_view(lines, find_blocks(lines), cfg)
+        except (OSError, ValueError):
+            rules = None
+        return analyze_report(self._ctx.mangohud_log_dir, rules=rules)
+
     def do_GET(self) -> None:
         route = urlparse(self.path).path
         try:
@@ -776,7 +821,7 @@ class _Handler(BaseHTTPRequestHandler):
                 state["read_only"] = not self._ctx.write_enabled
                 self._json(200, state)
             elif route == "/api/analyze":
-                self._json(200, analyze_report(self._ctx.mangohud_log_dir))
+                self._json(200, self._analyze_with_rules())
             else:
                 self._json(404, {"error": "not found"})
         except Exception as e:  # serve errors as JSON, never kill the worker
