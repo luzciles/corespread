@@ -62,6 +62,10 @@
      instead of scrolling it horizontally */
   @media (max-width: 480px) {
     #rules-table thead { display: none; }
+    /* fixed layout + capped select: the long pin-mode option text must not
+       force the stacked cards wider than the viewport */
+    #rules-table { width: 100%; table-layout: fixed; }
+    #rules-table select { max-width: 100%; }
     #rules-table tr:not(.detail-row) {
       display: block; border: 1px solid var(--border); border-radius: 8px;
       margin: 0 0 10px; padding: 6px 8px;
