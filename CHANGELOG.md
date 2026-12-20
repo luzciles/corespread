@@ -6,6 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-20
+
+### Fixed
+
+- Dashboard narrow viewports (≤ 480 px): the stacked rules cards no
+  longer rely on `table-layout: fixed` — with a fixed layout the
+  percentage-width pin select collapsed to 18 px, so the table now
+  switches to a pure block layout (`display: block` on table/tbody/tr)
+  with the select capped at the card width.
+- The block-layout row rule no longer outranks the `.hidden` utility
+  class: closed detail panels stay hidden on load (previously all 14
+  were visible at once on narrow screens); expand/collapse verified
+  0 → 1 → 0 at 390 px, desktop table unchanged at 1280 px.
+
 ## [0.6.0] - 2026-12-20
 
 ### Added
@@ -186,7 +200,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions CI: ruff + pytest on Python 3.11/3.12/3.13, sdist/wheel
   build job.
 
-[Unreleased]: https://github.com/luzciles/corespread/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/luzciles/corespread/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/luzciles/corespread/releases/tag/v0.6.1
 [0.6.0]: https://github.com/luzciles/corespread/releases/tag/v0.6.0
 [0.5.0]: https://github.com/luzciles/corespread/releases/tag/v0.5.0
 [0.4.0]: https://github.com/luzciles/corespread/releases/tag/v0.4.0
