@@ -61,16 +61,22 @@
   /* narrow viewport: stack the wide rules table into labelled blocks
      instead of scrolling it horizontally */
   @media (max-width: 480px) {
+    /* pure block layout: while the table keeps a (real or anonymous) table
+       box, the select's intrinsic width still forces the cards wide and
+       percentage widths resolve against collapsed fixed-layout columns */
+    #rules-table { display: block; width: 100%; }
     #rules-table thead { display: none; }
-    /* fixed layout + capped select: the long pin-mode option text must not
-       force the stacked cards wider than the viewport */
-    #rules-table { width: 100%; table-layout: fixed; }
-    #rules-table select { max-width: 100%; }
-    #rules-table tr:not(.detail-row) {
-      display: block; border: 1px solid var(--border); border-radius: 8px;
+    #rules-table tbody { display: block; }
+    #rules-table tr { display: block; }
+    /* closed detail rows are hidden via the .hidden class (line 131) —
+       this selector must not be outranked by the block rule above */
+    #rules-table tr.hidden, #rules-table tr[hidden] { display: none; }
+    #rules-table tr:not([hidden]) {
+      border: 1px solid var(--border); border-radius: 8px;
       margin: 0 0 10px; padding: 6px 8px;
     }
-    #rules-table tr:not(.detail-row) td { display: block; padding: 2px 0; border-bottom: none; }
+    #rules-table td { display: block; padding: 2px 0; border-bottom: none; }
+    #rules-table select { max-width: 100%; }
     #rules-table tr:not(.detail-row) td:nth-child(3)::before { content: "Muster: "; color: var(--muted); }
     #rules-table tr:not(.detail-row) td:nth-child(4)::before { content: "Pin: "; color: var(--muted); }
     #rules-table tr:not(.detail-row) td:nth-child(5)::before { content: "Repair: "; color: var(--muted); }
