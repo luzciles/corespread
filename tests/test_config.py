@@ -80,3 +80,30 @@ class TestPaths:
         cfg, used = config.load_first_existing([tmp_path / "missing.toml"])
         assert used is None
         assert cfg.games == []
+
+
+class TestNodeLabels:
+    def test_labels_parsed(self, tmp_path):
+        p = tmp_path / "labels.toml"
+        p.write_text('[node_labels]\n0 = "Node null"\n1 = "Node eins"\n', encoding="utf-8")
+        cfg = config.load(p)
+        assert cfg.node_labels == {0: "Node null", 1: "Node eins"}
+
+    def test_defaults_empty(self, tmp_path):
+        assert config.load(tmp_path / "missing.toml").node_labels == {}
+
+    def test_non_table_raises(self):
+        with pytest.raises(ValueError, match="node_labels"):
+            config.load_text('node_labels = "x"\n')
+
+    def test_non_numeric_key_raises(self):
+        with pytest.raises(ValueError, match="node number"):
+            config.load_text('[node_labels]\n"abc" = "x"\n')
+
+    def test_negative_node_raises(self):
+        with pytest.raises(ValueError, match=">= 0"):
+            config.load_text('[node_labels]\n-1 = "x"\n')
+
+    def test_non_string_value_raises(self):
+        with pytest.raises(ValueError, match="text"):
+            config.load_text("[node_labels]\n0 = 5\n")

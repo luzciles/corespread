@@ -59,3 +59,45 @@ class TestReadOnlyCommands:
         rc = cli.main(["watch"])
         assert rc == 2
         assert "No config file" in capsys.readouterr().err
+
+
+class TestConfigReloadHelpers:
+    def test_stat_key_changes_with_content(self, tmp_path):
+        p = tmp_path / "c.toml"
+        p.write_text("[daemon]\ninterval = 3\n", encoding="utf-8")
+        key1 = cli._config_stat(p)
+        p.write_text("[daemon]\ninterval = 30\n", encoding="utf-8")  # different size
+        assert cli._config_stat(p) != key1
+
+    def test_stat_key_missing_file(self, tmp_path):
+        assert cli._config_stat(tmp_path / "nope.toml") is None
+
+    def test_reload_ok(self, tmp_path):
+        p = tmp_path / "c.toml"
+        p.write_text("[daemon]\ninterval = 9\n", encoding="utf-8")
+        cfg, err = cli._reload_config(p)
+        assert err is None
+        assert cfg is not None
+        assert cfg.watch_interval == 9.0
+
+    def test_reload_missing_file(self, tmp_path):
+        cfg, err = cli._reload_config(tmp_path / "nope.toml")
+        assert cfg is None and err
+
+    def test_reload_invalid_keeps_error(self, tmp_path):
+        p = tmp_path / "c.toml"
+        p.write_text("[daemon]\ninterval = 0\n", encoding="utf-8")
+        cfg, err = cli._reload_config(p)
+        assert cfg is None
+        assert err is not None
+        assert "interval" in err
+
+    def test_topology_shows_node_labels(self, capsys, tmp_path):
+        p = tmp_path / "c.toml"
+        p.write_text('[node_labels]\n0 = "Slot-Test"\n', encoding="utf-8")
+        rc = cli.main(["topology", "--config", str(p)])
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "Total cores" in out
+        if "node 0:" in out:  # real machine/CI with a node 0 present
+            assert "Slot-Test" in out

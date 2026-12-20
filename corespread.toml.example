@@ -56,6 +56,15 @@ telemetry_dir = "~/.local/state/corespread"
 # numa_node = 1
 # numa_physical_only = false
 #
+# Optional: display-only labels for your NUMA nodes (keys = node numbers).
+# They never change behaviour — `corespread topology` and the dashboard
+# (pin dropdowns, system card, node averages) just show them next to every
+# node, so it is unambiguous which cores and which GPU belong together:
+#
+# [node_labels]
+# 0 = "GPU PCIe-Slot 6 (43:00.0) + eigener RAM"
+# 1 = "GPU PCIe-Slot 2 (23:00.0, primär) + eigener RAM"
+#
 # Anti-cheat warning: some online games (e.g. titles with kernel-level or
 # user-space anti-cheat) treat external affinity manipulation as tampering
 # and may ban you. Check the game's policy BEFORE enabling rules for it.

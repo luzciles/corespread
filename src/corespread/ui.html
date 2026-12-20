@@ -55,6 +55,24 @@
   tr:last-child td { border-bottom: none; }
   code, .mono { font-family: var(--mono); font-size: 12px; }
   .frag { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  /* long tokens (config path, telemetry file, exe fragments) wrap at any
+     character instead of overflowing their cell */
+  .kv, .frag, code, .mono { overflow-wrap: anywhere; }
+  /* narrow viewport: stack the wide rules table into labelled blocks
+     instead of scrolling it horizontally */
+  @media (max-width: 480px) {
+    #rules-table thead { display: none; }
+    #rules-table tr:not(.detail-row) {
+      display: block; border: 1px solid var(--border); border-radius: 8px;
+      margin: 0 0 10px; padding: 6px 8px;
+    }
+    #rules-table tr:not(.detail-row) td { display: block; padding: 2px 0; border-bottom: none; }
+    #rules-table tr:not(.detail-row) td:nth-child(3)::before { content: "Muster: "; color: var(--muted); }
+    #rules-table tr:not(.detail-row) td:nth-child(4)::before { content: "Pin: "; color: var(--muted); }
+    #rules-table tr:not(.detail-row) td:nth-child(5)::before { content: "Repair: "; color: var(--muted); }
+    #rules-table tr:not(.detail-row) td:nth-child(6)::before { content: "Nur physikalische Kerne: "; color: var(--muted); }
+    #rules-table tr:not(.detail-row) td:nth-child(7)::before { content: "Läuft: "; color: var(--muted); }
+  }
   button {
     background: var(--card2); color: var(--fg); border: 1px solid var(--border);
     border-radius: 6px; padding: 4px 10px; font-size: 13px; cursor: pointer;
@@ -241,15 +259,24 @@ function postJSON(url, obj) {
 }
 
 function modeOptions(current) {
-  const topo = STATE && STATE.system.topology;
-  const nodes = topo && topo.numa_nodes ? Object.keys(topo.numa_nodes) : [];
+  const topo = (STATE && STATE.system.topology) || {};
+  const nodes = topo.numa_nodes ? Object.keys(topo.numa_nodes) : [];
+  const labels = topo.node_labels || {};
+  const phys = topo.node_physical || {};
+  const threads = topo.online_cpus ? topo.online_cpus + " Threads" : "alle CPUs";
   let html = '<option value="none"' + (current === null ? " selected" : "") +
-    '>Alle Kerne (kein Pin)</option>';
+    ">Alle Kerne (" + esc(threads) + ", kein Pin)</option>";
   html += '<option value="auto"' + (current === -1 ? " selected" : "") +
-    '>Pin: Auto (GPU-Node)</option>';
+    '>Pin: Auto (Node der primären GPU)</option>';
   for (const n of nodes) {
+    const coreTxt = phys[n]
+      ? phys[n] + " echte Kerne / " + (topo.numa_nodes[n] ?? "?") + " Threads"
+      : "";
+    const full = "Pin: Node " + n + (coreTxt ? " — " + coreTxt : "") +
+      (labels[n] ? " · " + labels[n] : "");
     html += '<option value="node:' + esc(n) + '"' +
-      (current === Number(n) ? " selected" : "") + ">Pin: Node " + esc(n) + "</option>";
+      (current === Number(n) ? " selected" : "") +
+      ' title="' + esc(full) + '">' + esc(full) + "</option>";
   }
   return html;
 }
@@ -264,12 +291,17 @@ function renderSystem() {
     const prim = topo.primary_gpu && topo.primary_gpu.bdf === g.bdf ? " ★" : "";
     return esc(g.bdf) + " (" + esc(g.name) + ", Node " + esc(g.numa) + ")" + prim;
   }).join("<br>");
+  const nodeLabels = topo.node_labels || {};
+  const nodePhys = topo.node_physical || {};
   const nodes = topo.numa_nodes
-    ? Object.entries(topo.numa_nodes).map(([n, c]) => "Node " + n + ": " + c + " CPUs").join(" · ")
+    ? Object.entries(topo.numa_nodes).map(([n, c]) =>
+        "Node " + n + ": " + (nodePhys[n] ?? "?") + " echte Kerne / " + c + " Threads" +
+        (nodeLabels[n] ? " · " + esc(nodeLabels[n]) : "")).join("<br>")
     : "—";
   $("#sysgrid").innerHTML =
     item("Watch-Dienst", '<span class="badge ' + svcCls + '">' + esc(svc) + "</span>") +
-    item("CPUs / NUMA", esc(topo.online_cpus ?? "?") + " logisch · " + esc(nodes)) +
+    item("CPUs / NUMA", "<b>" + esc(topo.online_cpus ?? "?") + " logische Threads</b> · " +
+      esc(topo.total_physical_cores ?? "?") + " echte Kerne gesamt<br>" + nodes) +
     item("GPUs (★ = primär)", gpus || "—") +
     item("Config", '<span class="kv">' + esc(STATE.config.path) + "</span><br>" +
       "interval " + esc(STATE.config.watch_interval) + " s" +
@@ -345,12 +377,15 @@ function renderTelemetry() {
     : '<span class="muted">Keine Daten.</span>';
   // Node averages from the topology CPU membership.
   const nodeCpus = (STATE.system.topology || {}).node_cpus || {};
+  const nodeLabels = (STATE.system.topology || {}).node_labels || {};
   const parts = [];
   for (const [node, cpus] of Object.entries(nodeCpus)) {
-    const vals = cpus.map((c) => busy["cpu" + c]).filter((v) => v !== undefined);
+    const vals = cpus.map((c) => busy[c]).filter((v) => v !== undefined);
     if (vals.length) {
       const avg = vals.reduce((a, b) => a + Number(b), 0) / vals.length;
-      parts.push('<span class="badge">Node ' + esc(node) + " Ø " + avg.toFixed(0) + "%</span>");
+      const lbl = nodeLabels[node] ? " — " + nodeLabels[node] : "";
+      parts.push('<span class="badge" title="' + esc("Node " + node + lbl) +
+        '">Node ' + esc(node) + " Ø " + avg.toFixed(0) + "%</span>");
     }
   }
   $("#node-avg").innerHTML = parts.join("");

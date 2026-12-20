@@ -627,3 +627,26 @@ class TestCliWiring:
         assert args.host == "0.0.0.0"
         assert args.port == 9000
         assert args.read_only is True
+
+
+class TestTopologyLabels:
+    def test_summary_carries_labels_and_core_counts(self):
+        from corespread import config
+
+        cfg = config.Config()
+        cfg.node_labels = {0: "Test-Node"}
+        out = ui._topology_summary(cfg)
+        if "error" in out:  # no readable sysfs topology — nothing to check
+            return
+        assert out["node_labels"] == {"0": "Test-Node"}
+        assert "total_physical_cores" in out
+        assert set(out["node_physical"]) == set(out["numa_nodes"])
+
+    def test_state_includes_node_labels(self, tmp_path):
+        p = tmp_path / "config.toml"
+        p.write_text('[node_labels]\n0 = "Slot 6"\n', encoding="utf-8")
+        state = ui.build_state(p)
+        topo = state["system"]["topology"]
+        if "error" in topo:
+            return
+        assert topo["node_labels"] == {"0": "Slot 6"}

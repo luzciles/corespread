@@ -484,15 +484,24 @@ def _service_state() -> str:
         return "unknown"
 
 
-def _topology_summary() -> dict:
+def _topology_summary(cfg: config.Config | None = None) -> dict:
     try:
         topo = topology.load()
     except OSError as e:
         return {"error": f"topology nicht lesbar: {e}"}
     return {
         "online_cpus": len(topo.online),
+        "total_physical_cores": sum(
+            len(topo.physical_cores(c)) for c in topo.node_cpus.values()
+        ),
         "numa_nodes": {str(n): len(c) for n, c in sorted(topo.node_cpus.items())},
         "node_cpus": {str(n): list(c) for n, c in sorted(topo.node_cpus.items())},
+        "node_physical": {
+            str(n): len(topo.physical_cores(c)) for n, c in sorted(topo.node_cpus.items())
+        },
+        "node_labels": {
+            str(n): lbl for n, lbl in sorted((cfg.node_labels if cfg else {}).items())
+        },
         "gpus": [
             {"bdf": g.bdf, "name": g.vendor_name, "numa": g.numa} for g in topo.gpus
         ],
@@ -660,7 +669,7 @@ def build_state(
         },
         "system": {
             "daemon_service": _service_state(),
-            "topology": _topology_summary(),
+            "topology": _topology_summary(cfg),
             "telemetry": _telemetry_summary(telemetry_dir),
         },
         "rules": _rules_view(lines, blocks, cfg),

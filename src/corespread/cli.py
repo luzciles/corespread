@@ -70,16 +70,48 @@ def _log_line(state_dir: Path, record: dict) -> Path:
     return path
 
 
+def _config_stat(path: Path) -> tuple[int, int] | None:
+    """``(mtime_ns, size)`` of a config file — change key for live reload."""
+    try:
+        st = path.stat()
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _reload_config(path: Path) -> tuple[config.Config | None, str | None]:
+    """Re-read the config from disk; ``(None, error)`` when that fails.
+
+    The watch daemon keeps its previous rules on any failure (file gone or
+    broken) instead of dying or silently falling back to defaults.
+    """
+    if not path.is_file():
+        return None, "config file disappeared"
+    try:
+        return config.load(path), None
+    except (ValueError, OSError) as e:
+        return None, str(e)
+
+
 # ------------------------------------------------------------- commands
 
 def cmd_topology(args: argparse.Namespace) -> int:
     topo = topology.load()
+    try:
+        cfg, _ = config.load_first_existing(config.candidate_paths(args.config))
+    except ValueError as e:
+        cfg = config.Config()
+        print(f"(config ignored: {e} — topology without node labels)", file=sys.stderr)
+    total_phys = sum(len(topo.physical_cores(c)) for c in topo.node_cpus.values())
     print(f"Online CPUs : {len(topo.online)}  ({_fmt_cpus(topo.online)})")
+    print(f"Total cores : {total_phys} physical / {len(topo.online)} logical threads")
     print(f"NUMA nodes  : {topo.num_numa_nodes}")
     for node, cpus in sorted(topo.node_cpus.items()):
         phys = topo.physical_cores(cpus)
+        label = cfg.node_labels.get(node)
+        suffix = f"  — {label}" if label else ""
         print(f"  node {node}: cpus {_fmt_cpus(cpus)}  "
-              f"({len(cpus)} logical, {len(phys)} physical)")
+              f"({len(cpus)} logical threads, {len(phys)} physical cores){suffix}")
     if topo.gpus:
         print("GPUs:")
         for g in topo.gpus:
@@ -238,9 +270,34 @@ def cmd_watch(args: argparse.Namespace) -> int:
     print(f"Telemetry: {state}")
 
     warned: set[tuple[int, str]] = set()
+    cfg_key = _config_stat(used_path)
     try:
         while True:
             cycle_start = time.time()
+            # Live reload: dashboard toggles, `scan --write` and hand edits
+            # all land in the same file — pick changes up within one cycle.
+            new_key = _config_stat(used_path)
+            if new_key != cfg_key:
+                cfg_key = new_key
+                new_cfg, err = _reload_config(used_path)
+                if new_cfg is None:
+                    print(f"Config reload failed — keeping previous rules: {err}",
+                          file=sys.stderr)
+                else:
+                    cfg = new_cfg
+                    if not args.interval:
+                        interval = cfg.watch_interval
+                    state = _state_dir(cfg)
+                    warned.clear()
+                    print(f"Config reloaded: {len(cfg.games)} rules, "
+                          f"interval {interval:.1f}s.")
+                    _log_line(state, {
+                        "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                        "type": "event",
+                        "event": "config_reloaded",
+                        "rules": len(cfg.games),
+                        "interval": interval,
+                    })
             for rule in cfg.games:
                 for gp in detector.find(rule.patterns, rule.exe_contains):
                     res = policy.optimize(gp.pid, rule, topo)
@@ -373,7 +430,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
     print(f"\nWrote {len(written)} rule(s) to {target}")
     if backup:
         print(f"Backup: {backup}")
-    print("Note: 'corespread watch' picks up config changes on its next start.")
+    print("Note: a running 'corespread watch' live-reloads config changes "
+          "within one interval — no restart needed.")
     return 0
 
 
@@ -428,7 +486,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"corespread {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("topology", help="show CPU/NUMA/GPU topology").set_defaults(fn=cmd_topology)
+    sp = sub.add_parser("topology", help="show CPU/NUMA/GPU topology")
+    sp.add_argument("--config", default=None, help="config file (for node labels)")
+    sp.set_defaults(fn=cmd_topology)
 
     sp = sub.add_parser("status", help="per-core utilization + process affinity")
     sp.add_argument("--pid", type=int, help="also inspect this process")

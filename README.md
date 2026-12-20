@@ -22,7 +22,7 @@ measurement to verify any of it.
 | **NUMA-aware pinning** | Places all threads of a game on the logical CPUs of one NUMA node — optionally the node the GPU sits on (`-1` = auto), optionally one logical CPU per physical core (`--physical-only`, no SMT) |
 | **Game detection** | Matches processes by `/proc/<pid>/comm` globs **and** `/proc/<pid>/exe` path fragments (Steam/Proton reliable), case-insensitive |
 | **Telemetry & bench** | Per-core busy % from `/proc/stat` (delta-based, USER_HZ-independent), JSONL history, before/after benchmark reports |
-| **Watch daemon** | Re-applies rules periodically (catches late thread spawns — new threads inherit the mask of their creator) |
+| **Watch daemon** | Re-applies rules periodically (catches late thread spawns — new threads inherit the mask of their creator) and **live-reloads config edits** within one interval — dashboard toggles, `scan --write` or hand edits need no daemon restart |
 | **Steam auto-discovery** | `corespread scan` reads your Steam libraries (strictly read-only), finds each game's main executable, and proposes ready-made rules — anti-cheat titles and runtimes are skipped, unmounted libraries are reported |
 | **Telemetry analysis** | `corespread analyze` reads MangoHud's invisible CSV logs of your real game sessions and classifies each game `gpu_bound` / `cpu_bound` / `mixed` — with an honest affinity recommendation per game |
 | **Web dashboard** | `corespread ui` serves a stdlib-only single-page dashboard (default `127.0.0.1:8931`): rules with enable/disable + all-cores ↔ NUMA-pin toggles, live per-core telemetry, MangoHud blacklist management, and the analyze reports — every write goes through backup → write → reload-validation → automatic rollback |
@@ -113,6 +113,19 @@ repair_affinity = true     # restore full mask when restricted
 numa_node = -1             # -1 = GPU's node (auto), 0/1 = explicit, omit = no pinning
 numa_physical_only = false # one logical CPU per physical core
 ```
+
+Optional `[node_labels]` table (keys = NUMA node numbers) adds display-only
+labels per node — shown by `corespread topology` (which also accepts
+`--config`) and the dashboard, so every node is unambiguously identifiable
+(physical cores / logical threads / local RAM / attached GPU):
+
+```toml
+[node_labels]
+0 = "own RAM · GPU PCIe slot 6"
+```
+
+A running `corespread watch` **live-reloads** any config edit within one
+interval; a missing or invalid file keeps the previous rules active.
 
 See [`corespread.toml.example`](corespread.toml.example) for a fully
 commented template including Proton examples and an anti-cheat warning.

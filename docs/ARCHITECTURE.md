@@ -134,6 +134,12 @@ config.toml ──> Config(games=[GameRule…])
               telemetry.sample(interval) ──> JSONL log
 ```
 
+**Live config reload (v0.6.0):** `cmd_watch` re-parses `config.toml`
+whenever its (mtime, size) key changes, so dashboard writes, `scan --write`
+or hand edits take effect within one interval — no daemon restart. A missing
+or invalid file keeps the previously loaded rules active and logs a warning
+(`config_reloaded` events land in the telemetry JSONL).
+
 ## Data flow (scan mode)
 
 ```

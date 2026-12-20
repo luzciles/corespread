@@ -33,6 +33,10 @@ class Config:
     watch_interval: float = 5.0
     telemetry_dir: str = "~/.local/state/corespread"
     games: list[GameRule] = field(default_factory=list)
+    # Optional display-only labels per NUMA node (node id -> text). Never
+    # changes behaviour — just makes `topology` and the dashboard output
+    # unambiguous about which cores/GPU belong to which node.
+    node_labels: dict[int, str] = field(default_factory=dict)
 
 
 def default_config_path() -> Path:
@@ -88,6 +92,19 @@ def _from_raw(raw: dict) -> Config:
     if "telemetry_dir" in daemon:
         cfg.telemetry_dir = str(daemon["telemetry_dir"])
     cfg.games = [_parse_game(g) for g in raw.get("games", [])]
+    raw_labels = raw.get("node_labels", {})
+    if not isinstance(raw_labels, dict):
+        raise ValueError('node_labels must be a table, e.g. [node_labels] with 0 = "..."')
+    for key, value in raw_labels.items():
+        try:
+            node = int(str(key))
+        except ValueError:
+            raise ValueError(f"node_labels: key '{key}' is not a node number") from None
+        if node < 0:
+            raise ValueError(f"node_labels: node '{key}' must be >= 0")
+        if not isinstance(value, str):
+            raise ValueError(f"node_labels[{node}]: label must be text")
+        cfg.node_labels[node] = value
     return cfg
 
 

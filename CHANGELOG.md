@@ -6,8 +6,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-20
+
 ### Added
 
+- **Live config reload** in the watch daemon: `corespread watch` re-reads
+  the config whenever the file changed (dashboard toggle, `scan --write`,
+  hand edit) — effective within one interval, no service restart needed.
+  A missing or broken file keeps the previous rules active and is reported.
+- **Node labels** (`[node_labels]` config table, keys = node numbers):
+  optional display-only text per NUMA node, shown by `corespread topology`
+  (new `--config` option) and by the dashboard — pin dropdowns, system
+  card and node-average badges. Makes it unambiguous which physical cores,
+  logical threads and GPU belong to which node.
 - Dashboard: the MangoHud analysis now renders inside the rules — every
   rule row expands (▸ next to the game name) into the measured stats of
   its games (class, sessions, samples, FPS, frametime, CPU/GPU load,
@@ -16,8 +27,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   separate analysis table was removed. `GET /api/analyze` gained
   `rule_matches` (rule index → games of that rule).
 
+### Changed
+
+- `corespread topology`: new total line (physical cores vs logical
+  threads), node lines now say "logical threads / physical cores",
+  optional node labels are appended; new `--config` option (for labels).
+- Dashboard: the pin dropdown shows the thread count for "all cores" and
+  the node labels; the system card lists per-node physical cores /
+  threads; `scan --write` notes that a running watch daemon picks
+  changes up within one interval (was: on its next start).
+- Dashboard narrow viewports (≤ 480 px): the rules table stacks into
+  labelled blocks instead of scrolling horizontally, and long paths
+  (config, telemetry file, exe fragments) wrap cleanly.
+
 ### Fixed
 
+- Node-average badges in the telemetry view never rendered: they looked up
+  `busy["cpu<N>"]` while the API delivers plain core-number keys — fixed,
+  badges now show e.g. "Node 0 Ø 13%" with the node label as tooltip.
 - Dashboard layout on narrow viewports: the rules table no longer
   stretches every card to its min-content width (1170 px on a 390 px
   phone); the table now scrolls inside its own wrapper. Fix:
@@ -159,7 +186,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions CI: ruff + pytest on Python 3.11/3.12/3.13, sdist/wheel
   build job.
 
-[Unreleased]: https://github.com/luzciles/corespread/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/luzciles/corespread/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/luzciles/corespread/releases/tag/v0.6.0
 [0.5.0]: https://github.com/luzciles/corespread/releases/tag/v0.5.0
 [0.4.0]: https://github.com/luzciles/corespread/releases/tag/v0.4.0
 [0.3.0]: https://github.com/luzciles/corespread/releases/tag/v0.3.0
