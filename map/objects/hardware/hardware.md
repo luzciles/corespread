@@ -12,21 +12,21 @@ Liest CPU-Topologie, NUMA-Layout und GPU-Zuordnung aus sysfs, misst Per-Core-Aus
 
 ## Why this shape
 
-Hardware-Fakten kommen nur aus dem System (sysfs, /proc/stat, libc-Syscalls) — stdlib/ctypes, keine Fremd-Änderung. Affinität ist der eigentliche Eingriff.
+Hardware-Fakten kommen nur aus dem System (sysfs, /proc/stat, libc-Syscalls) — stdlib/ctypes, keine Fremd-Änderung. Affinität ist der eigentliche Eingriff: empirisch nur das Setzen pro Thread (`/proc/<pid>/task/<tid>/`) erreicht alle Threads, nicht `sched_setaffinity(tgid, …)`.
 
 ## Shape
 
-- `topology.py`: `CpuTopology`, `GpuInfo`, `load()` — Topologie + NUMA + GPU-zu-NUMA aus sysfs.
-- `telemetry.py`: `CpuSnapshot`, `read_snapshot`, `usage_between`, `sample` — Per-Core-Auslastung aus /proc/stat.
-- `affinity.py`: `set_affinity`, `get_affinity`, `mask_from_cpus`, `cpus_from_mask`, `thread_ids` — Thread-Affinität über libc (ctypes).
+- `topology.py`: `CpuTopology`, `GpuInfo`, `load()` — Topologie + NUMA + GPU-zu-NUMA aus sysfs (`online`, `nodeN/cpulist`, `thread_siblings_list`, `numa_node`). Sysfs-Root konfigurierbar, damit testbar.
+- `telemetry.py`: `CpuSnapshot`, `read_snapshot`, `usage_between`, `sample` — Per-Core-Auslastung aus `/proc/stat`, delta-basierte Jiffy-Mathematik (unabhängig von USER_HZ).
+- `affinity.py`: `set_affinity`, `get_affinity`, `mask_from_cpus`, `cpus_from_mask`, `thread_ids`, `set_all_threads`, `restricted_threads`, `effective_cpus` — Thread-Affinität über libc (ctypes). `set_all_threads()` setzt jeden Thread einzeln.
 
-Citations: `src/corespread/topology.py`, `src/corespread/telemetry.py`, `src/corespread/affinity.py`
+Citations: `src/corespread/topology.py:1-12`, `src/corespread/telemetry.py:1-11`, `src/corespread/affinity.py:1-17`
 
 ## Connected to
 
 - **owns:** –
 - **owned-by:** –
-- **joins:** `decision/` (policy nutzt Topologie für NUMA-Entscheid), `surface/` (CLI `topology`)
+- **joins:** `decision/` (policy nutzt Topologie + `set_all_threads`), `surface/` (CLI `topology`, `status`)
 - **looks-like-but-is-not:** `analyze.py` (MangoHud-CSV, nicht Live-Hardware)
 
 ## If you change this
@@ -38,7 +38,7 @@ Citations: `src/corespread/topology.py`, `src/corespread/telemetry.py`, `src/cor
 
 | Surface | Role |
 |---|---|
-| `policy.py` | liest Topologie |
+| `policy.py` | liest Topologie, setzt Affinität |
 | `cli.py` | zeigt Topologie |
 
 ## See
