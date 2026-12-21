@@ -23,6 +23,7 @@ Programm, das die CPU-Last von Spielen unabhängig vom Spiel auf alle Kerne para
 | Architektur | `docs/ARCHITECTURE.md` | – |
 | Tests | `tests/` | `pytest` grün |
 | Status | `CONTEXT.md` | – |
+| Code-Karte / vor Änderung | `map/AGENTS.md` | betroffene Karten geöffnet |
 
 ## Die eine Regel
 
