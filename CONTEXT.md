@@ -1,5 +1,7 @@
 # corespread — Baum-Vertrag
 
+Wiederherstellungs-Klasse: A
+
 Zweck (aus `IDEA.md`): Programm, das ungeachtet des Spiels die CPU-Last immer auf alle Kerne parallelisiert.
 
 ## Baum
