@@ -72,26 +72,34 @@ def optimize(
         result.skipped.append(f"process {pid} no longer exists")
         return result
 
-    online = topo.online or affinity.get_affinity(0)
+    # Resolve NUMA first: when pinning runs, it sets the final mask, so a
+    # preceding full-mask repair would be overwritten immediately.
+    node, skip_reason = resolve_numa_node(rule, topo)
 
-    # 1) Affinity repair
-    if rule.repair_affinity:
-        restricted = affinity.restricted_threads(pid, online, proc)
-        if restricted:
-            detail = (
-                f"{len(restricted)}/{len(affinity.thread_ids(pid, proc))} threads "
-                f"restricted to a subset of the {len(online)} online CPUs"
-            )
-            if dry_run:
-                result.actions.append(f"[dry-run] would repair affinity: {detail}")
-            else:
-                n = affinity.set_all_threads(pid, online, proc)
-                result.actions.append(f"repaired affinity on {n} threads ({detail})")
+    # 1) Affinity repair (only when no NUMA pin follows)
+    if rule.repair_affinity and node is None:
+        if not topo.online:
+            result.skipped.append("online CPU list unknown — affinity repair skipped")
         else:
-            result.skipped.append("affinity already full — nothing to repair")
+            online = topo.online
+            restricted = affinity.restricted_threads(pid, online, proc)
+            if restricted:
+                detail = (
+                    f"{len(restricted)}/{len(affinity.thread_ids(pid, proc))} threads "
+                    f"restricted to a subset of the {len(online)} online CPUs"
+                )
+                if dry_run:
+                    result.actions.append(f"[dry-run] would repair affinity: {detail}")
+                else:
+                    n = affinity.set_all_threads(pid, online, proc)
+                    if n:
+                        result.actions.append(f"repaired affinity on {n} threads ({detail})")
+                    else:
+                        result.skipped.append("affinity repair: no threads changed (process may have exited)")
+            else:
+                result.skipped.append("affinity already full — nothing to repair")
 
     # 2) NUMA pinning
-    node, skip_reason = resolve_numa_node(rule, topo)
     if node is None:
         if skip_reason:
             result.skipped.append(skip_reason)
@@ -105,6 +113,9 @@ def optimize(
             result.actions.append(f"[dry-run] would pin threads to {target}")
         else:
             n = affinity.set_all_threads(pid, cpus, proc)
-            result.actions.append(f"pinned {n} threads to {target}")
+            if n:
+                result.actions.append(f"pinned {n} threads to {target}")
+            else:
+                result.skipped.append(f"NUMA pin: no threads changed ({target})")
 
     return result

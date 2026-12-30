@@ -6,6 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Prism scan hardening (30.12.2026): `set_all_threads()` now counts only
+  threads whose mask actually changed (reads the current mask first),
+  instead of reporting every successful syscall as a change.
+- `policy.optimize()` no longer repairs to the full online mask before
+  pinning to a NUMA node, and no longer falls back to the caller's own
+  affinity mask when the online CPU list is unknown; a repair or pin
+  that changes 0 threads is reported as skipped, not as an action.
+- `affinity.py` loads libc lazily, so a missing `libc.so.6` raises a
+  clear error on first use instead of crashing the package at import.
+
 ## [0.6.1] - 2026-12-20
 
 ### Fixed

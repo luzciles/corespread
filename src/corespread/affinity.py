@@ -36,7 +36,22 @@ class _CpuSet(ctypes.Structure):
     _fields_ = [("bits", ctypes.c_ulong * (_CPU_SET_BYTES // _ULONG_BYTES))]
 
 
-_libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
+_libc = None
+_libc_error: OSError | None = None
+
+
+def _get_libc() -> ctypes.CDLL:
+    """Lazy libc load — a missing libc must not crash the whole package
+    at import time, only the affinity calls that actually need it."""
+    global _libc, _libc_error
+    if _libc is None and _libc_error is None:
+        try:
+            _libc = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6", use_errno=True)
+        except OSError as exc:
+            _libc_error = exc
+    if _libc is None:
+        raise RuntimeError(f"libc unavailable for sched_setaffinity: {_libc_error}")
+    return _libc
 
 
 def _check(rc: int, fn: str) -> None:
@@ -72,7 +87,7 @@ def cpus_from_mask(m: _CpuSet) -> list[int]:
 def get_affinity(tid: int | None = None) -> list[int]:
     """CPU affinity of one thread (``tid=None`` -> calling thread)."""
     m = _CpuSet()
-    rc = _libc.sched_getaffinity(
+    rc = _get_libc().sched_getaffinity(
         0 if tid is None else tid, ctypes.c_size_t(_CPU_SET_BYTES), ctypes.byref(m)
     )
     _check(rc, "sched_getaffinity")
@@ -82,7 +97,7 @@ def get_affinity(tid: int | None = None) -> list[int]:
 def set_affinity(cpus: list[int] | set[int], tid: int | None = None) -> None:
     """Set the CPU affinity of one thread (``tid=None`` -> calling thread)."""
     m = mask_from_cpus(cpus)
-    rc = _libc.sched_setaffinity(
+    rc = _get_libc().sched_setaffinity(
         0 if tid is None else tid, ctypes.c_size_t(_CPU_SET_BYTES), ctypes.byref(m)
     )
     _check(rc, "sched_setaffinity")
@@ -121,14 +136,19 @@ def effective_cpus(pid: int, proc: str | Path = "/proc") -> list[int]:
 
 
 def set_all_threads(pid: int, cpus: list[int] | set[int], proc: str | Path = "/proc") -> int:
-    """Set affinity for EVERY thread of ``pid``; returns threads changed.
+    """Set affinity for EVERY thread of ``pid``; returns threads actually changed.
 
-    Threads that vanish mid-loop are skipped silently — re-running is safe
-    and idempotent, which is exactly what watch mode relies on.
+    Only threads whose current mask differs from ``cpus`` are written and
+    counted, so the return value is a real change count, not an attempt
+    count. Threads that vanish mid-loop are skipped silently — re-running
+    is safe and idempotent, which is exactly what watch mode relies on.
     """
     changed = 0
+    wanted = set(cpus)
     for tid in thread_ids(pid, proc):
         try:
+            if set(get_affinity(tid)) == wanted:
+                continue
             set_affinity(cpus, tid)
             changed += 1
         except OSError:
@@ -139,10 +159,10 @@ def set_all_threads(pid: int, cpus: list[int] | set[int], proc: str | Path = "/p
 def restricted_threads(
     pid: int, allowed: list[int] | set[int], proc: str | Path = "/proc"
 ) -> dict[int, list[int]]:
-    """Threads whose mask is a strict subset of ``allowed``.
+    """Threads whose mask does not cover all ``allowed`` CPUs.
 
     These are the repair candidates: the process restricted itself (or was
-    restricted externally) to fewer CPUs than are available.
+    restricted externally) so that some threads cannot use every allowed CPU.
     """
     allowed_set = set(allowed)
     out: dict[int, list[int]] = {}
