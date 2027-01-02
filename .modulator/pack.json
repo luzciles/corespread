@@ -1,0 +1,75 @@
+{
+  "schema_version": "pathguided-modulator-rule-pack/v2",
+  "pack_id": "corespread-team",
+  "layer": "team",
+  "version": "0.1.0",
+  "owner": "team",
+  "digest": "sha256:302dd5803c47ba93768a182d45db251f159ca47c9b3653743a29878af90525f8",
+  "description": "corespread team rules: canonical pytest check forms for this project.",
+  "rules": [
+    {
+      "id": "python-pytest-before-finish",
+      "pack": "team",
+      "description": "Require a passing pytest run on the current code after a Python edit. Canonical forms for corespread: PYTHONPATH=src python3 -m pytest and uv run --extra dev pytest.",
+      "when": {
+        "event": "tool_result",
+        "role": "build",
+        "detector": "files_edited",
+        "params": {
+          "globs": [
+            "**/*.py",
+            "**/*.pyi",
+            "**/pyproject.toml"
+          ],
+          "exclude_globs": [
+            "**/.venv/**",
+            "**/venv/**",
+            "**/site-packages/**"
+          ]
+        }
+      },
+      "do": {
+        "tell": "Python code changed. Before finishing, run the tests that cover your changes, for example `python3 -m pytest tests/test_module.py` or `uv run --extra dev pytest tests/test_module.py`, in a tool call of its own."
+      },
+      "expect": {
+        "detector": "command_passed_for_head",
+        "params": {
+          "command_patterns": [
+            "pytest",
+            "pytest *",
+            "python3 -m pytest",
+            "python3 -m pytest *",
+            "uv run pytest",
+            "uv run pytest *",
+            "uv run --extra dev pytest",
+            "uv run --extra dev pytest *",
+            "uv run --frozen pytest",
+            "uv run --frozen pytest *",
+            ".venv/bin/pytest",
+            "venv/bin/pytest",
+            "tox",
+            "make test"
+          ],
+          "project_files": [
+            "pyproject.toml",
+            "pytest.ini",
+            "tox.ini"
+          ]
+        },
+        "within_turns": 10
+      },
+      "if_ignored": {
+        "refuse": "The Python check is still open. Run the tests that cover your changes in a tool call of its own, for example `python3 -m pytest tests/test_module.py` or `uv run --extra dev pytest tests/test_module.py`, until it passes."
+      },
+      "limit": {
+        "per_session": 1
+      },
+      "tags": [
+        "python",
+        "pytest",
+        "verification",
+        "team"
+      ]
+    }
+  ]
+}
