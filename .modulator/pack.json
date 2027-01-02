@@ -4,13 +4,13 @@
   "layer": "team",
   "version": "0.1.0",
   "owner": "team",
-  "digest": "sha256:302dd5803c47ba93768a182d45db251f159ca47c9b3653743a29878af90525f8",
+  "digest": "sha256:32c8016628442504f12bb4d417d0b90d81713938789f66a943ddfc9bc1ff6988",
   "description": "corespread team rules: canonical pytest check forms for this project.",
   "rules": [
     {
       "id": "python-pytest-before-finish",
       "pack": "team",
-      "description": "Require a passing pytest run on the current code after a Python edit. Canonical forms for corespread: PYTHONPATH=src python3 -m pytest and uv run --extra dev pytest.",
+      "description": "Require a passing pytest run on the current code after a Python edit. Canonical forms for corespread: python3 -m pytest and uv run --extra dev pytest.",
       "when": {
         "event": "tool_result",
         "role": "build",
